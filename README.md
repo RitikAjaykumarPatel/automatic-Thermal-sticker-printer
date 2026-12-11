@@ -1,0 +1,2 @@
+# automatic Thermal sticker printer
+
