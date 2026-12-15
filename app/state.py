@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 
 from config.settings import SettingsManager
 from data_sources import create_data_source
@@ -12,13 +16,15 @@ from database.sqlite_db import SQLiteDatabase
 from models.colour import ColourResolution
 from models.layout import LayoutConfig, StickerLayoutPlan
 from models.product import LookupResult, ProductRecord
-from models.settings import AppSettings
+from models.settings import AppSettings, DataSourceMode
 from printer.printer_manager import PrinterManager
 from services.colour_service import ColourService
 from services.layout_service import LayoutService
 from services.preview_service import PreviewService
 from services.print_history_service import PrintHistoryService
 from services.product_service import ProductLookupBundle, ProductService
+
+logger = logging.getLogger("smartlabel.controller")
 
 
 class SmartLabelController(QObject):
@@ -29,6 +35,7 @@ class SmartLabelController(QObject):
     layout_changed = Signal()
     product_updated = Signal()
     history_updated = Signal()
+    workbook_synced = Signal(str)
     navigate_requested = Signal(str)
 
     def __init__(self, db: Optional[SQLiteDatabase] = None) -> None:
@@ -51,13 +58,108 @@ class SmartLabelController(QObject):
         self.current_colour: Optional[ColourResolution] = None
         self.current_plan: Optional[StickerLayoutPlan] = None
 
+        self._watched_dir: Optional[str] = None
+        self._last_workbook_sig: Optional[tuple[int, int]] = None
+        self._fs_watcher = QFileSystemWatcher(self)
+        self._fs_watcher.directoryChanged.connect(self._on_watched_dir_changed)
+
+        self._sync_debounce = QTimer(self)
+        self._sync_debounce.setSingleShot(True)
+        self._sync_debounce.setInterval(250)
+        self._sync_debounce.timeout.connect(self._check_workbook_updated)
+
+        self._sync_poll_timer = QTimer(self)
+        self._sync_poll_timer.setInterval(1500)
+        self._sync_poll_timer.timeout.connect(self._check_workbook_updated)
+
+        self._configure_workbook_watcher()
+
     def save_settings(self, new_settings: AppSettings) -> None:
         self.settings = new_settings
         self.settings_manager.save(new_settings)
         self.data_source = create_data_source(self.settings)
         self.product_service.set_data_source(self.data_source)
+        self._configure_workbook_watcher()
         self.recompute_layout()
         self.settings_changed.emit()
+
+    def _workbook_signature(self, path: Path) -> Optional[tuple[int, int]]:
+        try:
+            if path.is_file():
+                st = path.stat()
+                return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            pass
+        return None
+
+    def _configure_workbook_watcher(self) -> None:
+        if self._watched_dir:
+            self._fs_watcher.removePath(self._watched_dir)
+            self._watched_dir = None
+        self._last_workbook_sig = None
+
+        if self.settings.active_data_source != DataSourceMode.EXCEL:
+            self._sync_poll_timer.stop()
+            return
+
+        wb_raw = (self.settings.excel.workbook_path or "").strip()
+        if not wb_raw:
+            self._sync_poll_timer.stop()
+            return
+
+        wb_path = Path(wb_raw)
+        self._last_workbook_sig = self._workbook_signature(wb_path)
+        parent = wb_path.parent
+        if parent.is_dir():
+            dir_str = str(parent)
+            if self._fs_watcher.addPath(dir_str):
+                self._watched_dir = dir_str
+        self._sync_poll_timer.start()
+
+    def _on_watched_dir_changed(self, _path: str) -> None:
+        if not self._sync_debounce.isActive():
+            self._sync_debounce.start()
+
+    def _check_workbook_updated(self) -> None:
+        if self.settings.active_data_source != DataSourceMode.EXCEL:
+            return
+        wb_raw = (self.settings.excel.workbook_path or "").strip()
+        if not wb_raw:
+            return
+        sig = self._workbook_signature(Path(wb_raw))
+        if sig is not None and sig != self._last_workbook_sig:
+            self._last_workbook_sig = sig
+            self.sync_active_source(reason="auto")
+
+    def sync_active_source(self, reason: str = "manual") -> bool:
+        """Reload active Plan No. from the connected data source and notify listeners."""
+        plan_no = (
+            self.current_lookup.plan_no
+            if self.current_lookup is not None and self.current_lookup.plan_no
+            else ""
+        )
+        if plan_no:
+            try:
+                self.lookup_plan(plan_no)
+            except Exception as exc:
+                logger.warning("Failed to sync Plan No. '%s' (%s): %s", plan_no, reason, exc)
+                return False
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.workbook_synced.emit(stamp)
+        return True
+
+    def open_connected_workbook(self) -> Path:
+        """Open the configured Excel workbook in the default spreadsheet application."""
+        wb_raw = (self.settings.excel.workbook_path or "").strip()
+        if not wb_raw:
+            raise FileNotFoundError("No Excel workbook is currently configured.")
+        wb_path = Path(wb_raw)
+        if not wb_path.is_file():
+            raise FileNotFoundError(f"Excel workbook not found: {wb_path}")
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(wb_path.resolve())))
+        if not opened:
+            raise OSError(f"Could not launch spreadsheet application for '{wb_path}'.")
+        return wb_path
 
     def update_layout_config(self, layout: LayoutConfig, persist: bool = True) -> None:
         self.settings.layout = layout
