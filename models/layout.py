@@ -14,6 +14,7 @@ class TextAlignment(str, Enum):
     LEFT = "left"
     CENTER = "center"
     RIGHT = "right"
+    JUSTIFY = "justify"
 
 
 class LineOffset(BaseModel):

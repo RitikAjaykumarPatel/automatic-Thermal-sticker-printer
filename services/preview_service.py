@@ -29,6 +29,60 @@ def _draw_text_with_spacing(
         cursor_x += float(font.getlength(ch)) + char_spacing_px  # type: ignore[attr-defined]
 
 
+def _draw_justified_text(
+    canvas: Image.Image,
+    pos: tuple[int, int],
+    text: str,
+    font: object,
+    fill: str,
+    target_width_px: float,
+    char_spacing_px: float,
+    width_scale: float,
+) -> bool:
+    """Draw a multi-word line with expanded spaces; return False for single words."""
+    words = text.split()
+    if len(words) < 2:
+        return False
+
+    word_images: list[Image.Image] = []
+    for word in words:
+        bbox = font.getbbox(word)  # type: ignore[attr-defined]
+        raw_width = max(float(bbox[2] - bbox[0]), float(font.getlength(word)))  # type: ignore[attr-defined]
+        raw_width += max(0, len(word) - 1) * char_spacing_px
+        temp = Image.new("RGBA", (max(1, int(raw_width + 10)), max(1, bbox[3] - bbox[1] + 10)))
+        temp_draw = ImageDraw.Draw(temp)
+        _draw_text_with_spacing(
+            temp_draw,
+            (5 - bbox[0], 5 - bbox[1]),
+            word,
+            font,
+            fill,
+            char_spacing_px,
+        )
+        bounds = temp.getbbox()
+        if bounds is None:
+            continue
+        word_img = temp.crop(bounds)
+        scaled_width = max(1, round(word_img.width * width_scale))
+        if scaled_width != word_img.width:
+            word_img = word_img.resize((scaled_width, word_img.height), Image.Resampling.LANCZOS)
+        word_images.append(word_img)
+
+    if len(word_images) < 2:
+        return False
+
+    x, y = pos
+    words_width = sum(word.width for word in word_images)
+    base_space = max(0.0, float(font.getlength(" ")) * width_scale + char_spacing_px * width_scale)  # type: ignore[attr-defined]
+    gap = max(base_space, (target_width_px - words_width) / (len(word_images) - 1))
+    for index, word_img in enumerate(word_images):
+        canvas.alpha_composite(word_img, (round(x), y))
+        x += word_img.width
+        if index < len(word_images) - 1:
+            x += gap
+    return True
+
+
 class PreviewService:
     """Renders StickerLayoutPlan into exact-proportion PIL images and Qt pixmaps."""
 
@@ -128,6 +182,19 @@ class PreviewService:
 
         dest_x = round(line.text_x_mm * px_per_mm)
         dest_y = round(line.text_y_mm * px_per_mm)
+
+        if line.alignment.value == "justify" and len(line.text.split()) > 1:
+            if _draw_justified_text(
+                canvas,
+                (dest_x, dest_y),
+                line.text,
+                font,
+                text_color,
+                line.box_width_mm * px_per_mm,
+                char_spacing_px,
+                line.font_width_scale,
+            ):
+                return
 
         if abs(line.font_width_scale - 1.0) < 0.01:
             _draw_text_with_spacing(

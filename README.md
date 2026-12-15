@@ -15,6 +15,11 @@
 - **Colour Master & Thermal Honesty**: Editable SQLite-backed `Sticker Code → Colour` table (`01` Red, `02` Blue, `03` Green, `04` Black, `05` Yellow). Clearly distinguishes coloured preview/pre-printed label stock from monochrome thermal print-head output.
 - **TSC & Windows Printing**: Modular `TSPL2` raw spooler backend (203/300 DPI, Gap/Black Mark/Continuous media sensor, speed, darkness, offsets, calibration, test print) plus standard Windows printer driver fallback.
 - **SQLite Print History**: Full audit log of printed, failed, and cancelled jobs with search, filtering, and confirmed reprinting.
+- **Layout Alignment**: Header and lower sticker lines support left, center, right, and justified word spacing in the Sticker Designer.
+
+### Using an Excel Workbook with SmartLabel's Database
+
+Excel is the live, read-only product lookup source, while SmartLabel's local SQLite database remains connected at the same time for application settings, colour mappings, and print history. Select the workbook and worksheet under **Data Sources**, map its columns, then save and activate Excel mode. The workbook is read on lookup and is never modified; printing a label records its result in SQLite. The SQLite database is stored in the user's application data folder (Windows: `%LOCALAPPDATA%\\SmartLabel`).
 
 ---
 
@@ -85,10 +90,22 @@ python main.py
 ## Building the Standalone Windows Distribution
 
 ```powershell
+# Optional: regenerate default icon (or replace assets/smartlabel.ico with your own .ico)
+python scripts/generate_app_icon.py
+
+# Build dist/SmartLabel/SmartLabel.exe (with embedded icon)
 python build/build_exe.py
+
+# Build and automatically create a Desktop shortcut
+python build/build_exe.py --shortcut
 ```
 
-This packages SmartLabel via PyInstaller into `dist/SmartLabel/` (containing `SmartLabel.exe`, bundled assets, and guides) so target Windows computers do not require Python installed.
+This packages SmartLabel via PyInstaller into `dist/SmartLabel/` (containing `SmartLabel.exe` with the embedded `assets/smartlabel.ico` icon, bundled assets, and guides) so target Windows computers do not require Python installed.
+
+### Creating & Accessing the Desktop Shortcut
+
+- **Inside SmartLabel**: Open **Application Settings → Desktop Shortcut & Quick Launch** and click **Create Desktop Shortcut** (or **Open Desktop Folder** to view it in Explorer).
+- **From Command Line**: Run `python scripts/create_desktop_shortcut.py` (or `--remove` to delete it).
 
 ---
 

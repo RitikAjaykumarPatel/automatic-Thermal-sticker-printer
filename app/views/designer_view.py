@@ -212,6 +212,7 @@ class StickerDesignerView(QWidget):
         cb.addItem("Center", TextAlignment.CENTER.value)
         cb.addItem("Left", TextAlignment.LEFT.value)
         cb.addItem("Right", TextAlignment.RIGHT.value)
+        cb.addItem("Justify", TextAlignment.JUSTIFY.value)
         return cb
 
     def _bind_signals(self) -> None:

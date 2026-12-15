@@ -563,7 +563,7 @@ class LayoutService:
         text_w: float,
         alignment: TextAlignment,
     ) -> float:
-        if alignment == TextAlignment.LEFT:
+        if alignment in (TextAlignment.LEFT, TextAlignment.JUSTIFY):
             return box_x
         if alignment == TextAlignment.RIGHT:
             return box_x + box_w - text_w

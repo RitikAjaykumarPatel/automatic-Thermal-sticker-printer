@@ -7,7 +7,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from models.product import LookupResult
+from models.product import LookupResult, ProductRecord
 
 
 class ConnectionTestResult(BaseModel):
@@ -37,6 +37,10 @@ class BaseDataSource(ABC):
 
     def list_available_plans(self, limit: int = 100) -> list[str]:
         """Optional helper to list available Plan Numbers for quick diagnostics."""
+        return []
+
+    def list_products(self, limit: int = 500) -> list[ProductRecord]:
+        """Optional helper returning product records for in-app browsing."""
         return []
 
     def scan_duplicate_plans(self) -> dict[str, list[int]]:

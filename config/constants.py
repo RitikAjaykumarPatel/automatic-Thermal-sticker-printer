@@ -9,6 +9,7 @@ from pathlib import Path
 APP_NAME = "SmartLabel"
 APP_VERSION = "1.0.0"
 APP_SUBTITLE = "ERP-Ready Intelligent Thermal Sticker Printing"
+APP_USER_MODEL_ID = "SmartLabel.ThermalStickerPrinter.1"
 
 # Fixed physical sticker dimensions (Landscape)
 STICKER_WIDTH_MM = 100.0
@@ -58,6 +59,11 @@ def get_project_root() -> Path:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         return Path(sys._MEIPASS)  # type: ignore[attr-defined]
     return Path(__file__).resolve().parent.parent
+
+
+def get_app_icon_path() -> Path:
+    """Return the expected path to the application .ico file."""
+    return get_project_root() / "assets" / "smartlabel.ico"
 
 
 def get_runtime_data_dir() -> Path:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -30,7 +31,7 @@ from app.views import (
 )
 from app.widgets.icon_factory import make_nav_icon
 from app.widgets.status_badge import StatusBadge
-from config.constants import APP_NAME, APP_SUBTITLE, APP_VERSION
+from config.constants import APP_NAME, APP_SUBTITLE, APP_VERSION, get_app_icon_path
 
 
 class SmartLabelMainWindow(QMainWindow):
@@ -50,6 +51,9 @@ class SmartLabelMainWindow(QMainWindow):
         super().__init__()
         self._ctrl = controller or SmartLabelController()
         self.setWindowTitle(f"{APP_NAME} — {APP_SUBTITLE}")
+        icon_path = get_app_icon_path()
+        if icon_path.is_file():
+            self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1340, 840)
         self.setMinimumSize(1080, 700)
         self.setStyleSheet(build_stylesheet())

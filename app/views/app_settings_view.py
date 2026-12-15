@@ -21,8 +21,18 @@ from PySide6.QtWidgets import (
 )
 
 from app.state import SmartLabelController
+from app.widgets.status_badge import StatusBadge
 from config.constants import APP_NAME, APP_VERSION, get_runtime_data_dir
 from models.settings import DataSourceMode
+from services.shortcut_service import (
+    create_desktop_shortcut,
+    desktop_shortcut_exists,
+    get_desktop_dir,
+    get_desktop_shortcut_path,
+    open_desktop_folder,
+    remove_desktop_shortcut,
+    resolve_launch_target,
+)
 
 
 class AppSettingsView(QWidget):
@@ -81,6 +91,46 @@ class AppSettingsView(QWidget):
         pc.addLayout(btn_row)
         root.addWidget(pref_card)
 
+        # Desktop Shortcut & Access card
+        shortcut_card = QFrame()
+        shortcut_card.setObjectName("Card")
+        sc = QVBoxLayout(shortcut_card)
+        sc.setContentsMargins(16, 14, 16, 14)
+        sc.setSpacing(10)
+
+        sc_hdr = QHBoxLayout()
+        sc_title = QLabel("Desktop Shortcut & Quick Launch")
+        sc_title.setObjectName("SectionTitle")
+        self._shortcut_badge = StatusBadge("Not Created", "neutral")
+        sc_hdr.addWidget(sc_title)
+        sc_hdr.addStretch(1)
+        sc_hdr.addWidget(self._shortcut_badge)
+        sc.addLayout(sc_hdr)
+
+        self._shortcut_info_lbl = QLabel()
+        self._shortcut_info_lbl.setObjectName("PageSubtitle")
+        self._shortcut_info_lbl.setWordWrap(True)
+        sc.addWidget(self._shortcut_info_lbl)
+
+        sc_btn_row = QHBoxLayout()
+        self._create_shortcut_btn = QPushButton("Create Desktop Shortcut")
+        self._create_shortcut_btn.setObjectName("PrimaryButton")
+        self._create_shortcut_btn.clicked.connect(self._create_shortcut)
+
+        self._open_desktop_btn = QPushButton("Open Desktop Folder")
+        self._open_desktop_btn.clicked.connect(self._open_desktop_folder)
+
+        self._remove_shortcut_btn = QPushButton("Remove Shortcut")
+        self._remove_shortcut_btn.setObjectName("DangerButton")
+        self._remove_shortcut_btn.clicked.connect(self._remove_shortcut)
+
+        sc_btn_row.addWidget(self._create_shortcut_btn)
+        sc_btn_row.addWidget(self._open_desktop_btn)
+        sc_btn_row.addWidget(self._remove_shortcut_btn)
+        sc_btn_row.addStretch(1)
+        sc.addLayout(sc_btn_row)
+        root.addWidget(shortcut_card)
+
         # Runtime & Diagnostic Logs card
         log_card = QFrame()
         log_card.setObjectName("Card")
@@ -108,6 +158,7 @@ class AppSettingsView(QWidget):
         root.addWidget(log_card, stretch=1)
 
         self._load_logs()
+        self._refresh_shortcut_status()
 
     def _load_settings(self) -> None:
         s = self._ctrl.settings
@@ -140,3 +191,63 @@ class AppSettingsView(QWidget):
             self._log_viewer.setPlainText("\n".join(lines))
         except OSError as exc:
             self._log_viewer.setPlainText(f"Unable to read log file: {exc}")
+
+    def _refresh_shortcut_status(self) -> None:
+        shortcut_path = get_desktop_shortcut_path()
+        exists = desktop_shortcut_exists()
+        target = resolve_launch_target()
+        if exists:
+            self._shortcut_badge.set_status("Desktop Shortcut Active", "success")
+            self._create_shortcut_btn.setText("Update Desktop Shortcut")
+        else:
+            self._shortcut_badge.set_status("Not Created", "neutral")
+            self._create_shortcut_btn.setText("Create Desktop Shortcut")
+        self._remove_shortcut_btn.setEnabled(exists)
+        self._shortcut_info_lbl.setText(
+            f"Shortcut location: {shortcut_path}\nLaunch target: {target.target_path}"
+        )
+
+    def _create_shortcut(self) -> None:
+        try:
+            shortcut_path = create_desktop_shortcut()
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Shortcut Error",
+                f"Could not create desktop shortcut:\n{exc}",
+            )
+            return
+        self._refresh_shortcut_status()
+        QMessageBox.information(
+            self,
+            "Desktop Shortcut Created",
+            f"SmartLabel shortcut is ready on your Desktop:\n{shortcut_path}",
+        )
+
+    def _remove_shortcut(self) -> None:
+        try:
+            removed = remove_desktop_shortcut()
+        except Exception as exc:
+            QMessageBox.critical(
+                self,
+                "Shortcut Error",
+                f"Could not remove desktop shortcut:\n{exc}",
+            )
+            return
+        self._refresh_shortcut_status()
+        if removed:
+            QMessageBox.information(
+                self,
+                "Desktop Shortcut Removed",
+                "The SmartLabel desktop shortcut has been removed.",
+            )
+
+    def _open_desktop_folder(self) -> None:
+        try:
+            open_desktop_folder(get_desktop_dir())
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "Open Desktop Failed",
+                f"Could not open Desktop folder:\n{exc}",
+            )

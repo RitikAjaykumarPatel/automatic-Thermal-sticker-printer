@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from database.sqlite_db import SQLiteDatabase
-from models.layout import LayoutConfig, LineOffset
+from models.layout import LayoutConfig, LineOffset, TextAlignment
 from models.product import ProductRecord, StickerLine
 from services.colour_service import ColourService
 from services.layout_service import LayoutService
@@ -109,3 +109,33 @@ def test_manual_overrides_and_preview_rendering(temp_db: SQLiteDatabase) -> None
 
     img = preview_svc.render_sticker_image(plan, px_per_mm=6.0)
     assert img.size == (600, 360)
+
+
+def test_justified_alignment_uses_full_line_box_and_renders(temp_db: SQLiteDatabase) -> None:
+    colour_svc = ColourService(temp_db)
+    layout_svc = LayoutService()
+    preview_svc = PreviewService()
+    product = _make_product("JUSTIFY-1", ["PREMIUM COTTON", "SOFT WOVEN FABRIC"])
+    config = LayoutConfig(body_alignment=TextAlignment.JUSTIFY)
+
+    plan = layout_svc.compute_layout(product, colour_svc.resolve_colour("01"), config)
+    body_line = next(line for line in plan.lines if line.zone == "body")
+
+    assert body_line.alignment is TextAlignment.JUSTIFY
+    assert body_line.text_x_mm == body_line.box_x_mm
+    image = preview_svc.render_sticker_image(plan, px_per_mm=6.0)
+    px_per_mm = 6.0
+    text_top = max(0, round((body_line.text_y_mm - 1.0) * px_per_mm))
+    text_bottom = round((body_line.text_y_mm + body_line.font_height_mm + 2.0) * px_per_mm)
+    text_crop = image.crop(
+        (
+            round(body_line.box_x_mm * px_per_mm),
+            text_top,
+            round((body_line.box_x_mm + body_line.box_width_mm) * px_per_mm),
+            text_bottom,
+        )
+    )
+    ink = text_crop.convert("L").point(lambda pixel: 255 if pixel < 200 else 0)
+    ink_bounds = ink.getbbox()
+    assert ink_bounds is not None
+    assert ink_bounds[2] >= text_crop.width - 3

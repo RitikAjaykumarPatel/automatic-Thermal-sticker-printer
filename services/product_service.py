@@ -7,7 +7,7 @@ from typing import Optional
 
 from data_sources.base import BaseDataSource, ConnectionTestResult
 from models.colour import ColourResolution
-from models.product import LookupResult
+from models.product import LookupResult, ProductRecord
 from services.colour_service import ColourService
 
 
@@ -38,6 +38,9 @@ class ProductService:
 
     def list_available_plans(self, limit: int = 100) -> list[str]:
         return self._data_source.list_available_plans(limit=limit)
+
+    def list_products(self, limit: int = 500) -> list[ProductRecord]:
+        return self._data_source.list_products(limit=limit)
 
     def lookup_product(self, plan_no: str) -> ProductLookupBundle:
         lookup = self._data_source.lookup_plan(plan_no)

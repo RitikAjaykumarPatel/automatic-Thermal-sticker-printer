@@ -56,6 +56,16 @@ class MockERPDataSource(BaseDataSource):
     def list_available_plans(self, limit: int = 100) -> list[str]:
         return sorted(_MOCK_ERP_RECORDS.keys())[:limit]
 
+    def list_products(self, limit: int = 500) -> list[ProductRecord]:
+        if self._simulate_disconnected:
+            return []
+        products: list[ProductRecord] = []
+        for plan_no in self.list_available_plans(limit=limit):
+            res = self.lookup_plan(plan_no)
+            if res.found and res.product is not None:
+                products.append(res.product)
+        return products
+
     def lookup_plan(self, plan_no: str) -> LookupResult:
         target = (plan_no or "").strip()
         if not target:
