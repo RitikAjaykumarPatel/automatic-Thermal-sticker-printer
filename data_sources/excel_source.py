@@ -379,6 +379,74 @@ class ExcelDataSource(BaseDataSource):
         finally:
             wb.close()
 
+    def _build_product_record(
+        self,
+        plan_no: str,
+        row_num: int,
+        row: tuple[Cell, ...],
+        col_map: dict[str, int],
+        warnings: list[str],
+    ) -> ProductRecord:
+        def get_field(field_name: str) -> Optional[str]:
+            idx = col_map.get(field_name)
+            if idx is None or idx >= len(row):
+                return None
+            return _format_cell_value(row[idx])
+
+        product_name = get_field("product_name") or ""
+        sticker_code = get_field("sticker_code") or ""
+        raw_lines = [get_field(f"line_{i}") for i in range(1, 7)]
+        populated = [
+            StickerLine(line_number=i + 1, text=txt)
+            for i, txt in enumerate(raw_lines)
+            if txt
+        ]
+
+        if not product_name:
+            warnings.append(f"Product Name is missing on row {row_num} for Plan No. '{plan_no}'.")
+        if not sticker_code:
+            warnings.append(f"Sticker Code is missing on row {row_num} for Plan No. '{plan_no}'.")
+        if not populated:
+            warnings.append(f"All sticker content lines (Line 1–Line 6) are empty on row {row_num}.")
+
+        return ProductRecord(
+            plan_no=plan_no,
+            product_name=product_name,
+            sticker_code=sticker_code,
+            raw_lines=raw_lines,
+            populated_lines=populated,
+            source_name=self.source_name,
+            row_number=row_num,
+            warnings=warnings,
+        )
+
+    def list_products(self, limit: int = 500) -> list[ProductRecord]:
+        """Read product rows from the worksheet without locking the workbook."""
+        wb = self._open_workbook()
+        try:
+            ws = self._select_worksheet(wb)
+            header_row = next(ws.iter_rows(min_row=1, max_row=1), None) if self._config.has_header_row else None
+            col_map = self._resolve_column_indices(header_row)
+            if "plan_no" not in col_map or "product_name" not in col_map:
+                return []
+
+            plan_idx = col_map["plan_no"]
+            start_row = 2 if self._config.has_header_row else 1
+            products: list[ProductRecord] = []
+            for row_num, row in enumerate(ws.iter_rows(min_row=start_row), start=start_row):
+                if plan_idx >= len(row):
+                    continue
+                plan_val = _format_cell_value(row[plan_idx])
+                if not plan_val:
+                    continue
+                warnings: list[str] = []
+                products.append(self._build_product_record(plan_val, row_num, row, col_map, warnings))
+                if len(products) >= limit:
+                    break
+            return products
+        finally:
+            wb.close()
+
     def lookup_plan(self, plan_no: str) -> LookupResult:
         target = (plan_no or "").strip()
         if not target:
@@ -428,38 +496,7 @@ class ExcelDataSource(BaseDataSource):
                     f"Showing first match from row {first_row_num}."
                 )
 
-            def get_field(field_name: str) -> Optional[str]:
-                idx = col_map.get(field_name)
-                if idx is None or idx >= len(first_row):
-                    return None
-                return _format_cell_value(first_row[idx])
-
-            product_name = get_field("product_name") or ""
-            sticker_code = get_field("sticker_code") or ""
-            raw_lines = [get_field(f"line_{i}") for i in range(1, 7)]
-            populated = [
-                StickerLine(line_number=i + 1, text=txt)
-                for i, txt in enumerate(raw_lines)
-                if txt
-            ]
-
-            if not product_name:
-                warnings.append(f"Product Name is missing on row {first_row_num} for Plan No. '{target}'.")
-            if not sticker_code:
-                warnings.append(f"Sticker Code is missing on row {first_row_num} for Plan No. '{target}'.")
-            if not populated:
-                warnings.append(f"All sticker content lines (Line 1–Line 6) are empty on row {first_row_num}.")
-
-            record = ProductRecord(
-                plan_no=target,
-                product_name=product_name,
-                sticker_code=sticker_code,
-                raw_lines=raw_lines,
-                populated_lines=populated,
-                source_name=self.source_name,
-                row_number=first_row_num,
-                warnings=warnings,
-            )
+            record = self._build_product_record(target, first_row_num, first_row, col_map, warnings)
             return LookupResult(
                 found=True,
                 plan_no=target,
