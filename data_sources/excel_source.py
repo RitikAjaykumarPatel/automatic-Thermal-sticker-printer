@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
+import io
 import logging
+import os
 import re
+import time
+from ctypes import wintypes
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -27,6 +32,90 @@ _ZERO_PAD_RE = re.compile(r"^0+$")
 
 def _normalize_header(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def _read_bytes_win32_shared(path: Path) -> bytes:
+    """Read file bytes on Windows with full share flags so open Excel sheets stay readable."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+
+    read_file = kernel32.ReadFile
+    read_file.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        ctypes.c_void_p,
+    ]
+    read_file.restype = wintypes.BOOL
+
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = [wintypes.HANDLE]
+    close_handle.restype = wintypes.BOOL
+
+    invalid_handle = ctypes.c_void_p(-1).value
+    generic_read = 0x80000000
+    share_all = 0x00000001 | 0x00000002 | 0x00000004  # READ | WRITE | DELETE
+    open_existing = 3
+    normal_attr = 0x00000080
+
+    handle = create_file(
+        str(path),
+        generic_read,
+        share_all,
+        None,
+        open_existing,
+        normal_attr,
+        None,
+    )
+    if handle == invalid_handle or handle is None:
+        err = ctypes.get_last_error()
+        raise PermissionError(f"Win32 CreateFileW failed with error {err}")
+
+    try:
+        chunks: list[bytes] = []
+        buf = ctypes.create_string_buffer(65536)
+        bytes_read = wintypes.DWORD(0)
+        while True:
+            ok = read_file(handle, buf, len(buf), ctypes.byref(bytes_read), None)
+            if not ok:
+                err = ctypes.get_last_error()
+                raise OSError(err, f"Win32 ReadFile failed with error {err}")
+            if bytes_read.value == 0:
+                break
+            chunks.append(buf.raw[: bytes_read.value])
+        return b"".join(chunks)
+    finally:
+        close_handle(handle)
+
+
+def _read_workbook_snapshot(path: Path, retries: int = 3, delay_s: float = 0.08) -> bytes:
+    """Read workbook bytes without locking the source file, retrying brief Excel save locks."""
+    last_exc: Optional[Exception] = None
+    for attempt in range(max(1, retries)):
+        try:
+            try:
+                return path.read_bytes()
+            except PermissionError:
+                if os.name == "nt":
+                    return _read_bytes_win32_shared(path)
+                raise
+        except PermissionError as exc:
+            last_exc = exc
+            if attempt < retries - 1:
+                time.sleep(delay_s)
+    assert last_exc is not None
+    raise last_exc
 
 
 def _format_cell_value(cell: Cell) -> Optional[str]:
@@ -83,23 +172,32 @@ class ExcelDataSource(BaseDataSource):
         if not path.is_file():
             raise WorkbookLoadError(f"Selected Excel path is not a file: {path}")
 
-        try:
-            return openpyxl.load_workbook(
-                filename=str(path),
-                read_only=True,
-                data_only=True,
-            )
-        except PermissionError as exc:
-            raise WorkbookLockedError(
-                "The Excel workbook appears to be locked by another program (such as Microsoft Excel). "
-                "Please save and close the workbook or enable shared reading, then try again.",
-                details=str(exc),
-            ) from exc
-        except (InvalidFileException, BadZipFile, OSError) as exc:
-            raise WorkbookLoadError(
-                f"Unable to read the Excel workbook '{path.name}'. Ensure it is a valid .xlsx/.xlsm file.",
-                details=str(exc),
-            ) from exc
+        last_exc: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                raw_bytes = _read_workbook_snapshot(path)
+                return openpyxl.load_workbook(
+                    filename=io.BytesIO(raw_bytes),
+                    read_only=True,
+                    data_only=True,
+                )
+            except PermissionError as exc:
+                raise WorkbookLockedError(
+                    "The Excel workbook appears to be exclusively locked by another program. "
+                    "Please save in Excel and try again.",
+                    details=str(exc),
+                ) from exc
+            except (InvalidFileException, BadZipFile, OSError) as exc:
+                last_exc = exc
+                if isinstance(exc, BadZipFile) and attempt < 2:
+                    time.sleep(0.08)
+                    continue
+                break
+
+        raise WorkbookLoadError(
+            f"Unable to read the Excel workbook '{path.name}'. Ensure it is a valid .xlsx/.xlsm file.",
+            details=str(last_exc) if last_exc is not None else "",
+        ) from last_exc
 
     def list_worksheets(self) -> list[str]:
         """Return sheet names present in the configured workbook."""
