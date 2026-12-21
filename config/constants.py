@@ -7,51 +7,60 @@ import sys
 from pathlib import Path
 
 APP_NAME = "SmartLabel"
-APP_VERSION = "1.0.0"
-APP_SUBTITLE = "ERP-Ready Intelligent Thermal Sticker Printing"
-APP_USER_MODEL_ID = "SmartLabel.ThermalStickerPrinter.1"
+APP_VERSION = "2.0.0"
+APP_SUBTITLE = "Industrial Thermal Sticker Printing Suite"
+APP_USER_MODEL_ID = "SmartLabel.ThermalStickerPrinter.2"
 
-# Fixed physical sticker dimensions (Landscape)
+# Fixed physical sticker dimensions (Landscape, monochrome black-on-white)
 STICKER_WIDTH_MM = 100.0
 STICKER_HEIGHT_MM = 60.0
-DEFAULT_HEADER_HEIGHT_MM = 16.0
+DEFAULT_HEADER_HEIGHT_MM = 15.0
 DEFAULT_GAP_MM = 2.0
 
-# Logical Excel columns (1-indexed defaults)
-LOGICAL_FIELDS = (
-    "plan_no",
+# Safe physical barcode thresholds for 203 DPI TSC thermal printers
+MIN_SAFE_MODULE_WIDTH_MM = 0.25  # ~2 dots at 203 DPI
+MIN_SAFE_QUIET_ZONE_MM = 1.5
+MIN_SAFE_BARCODE_HEIGHT_MM = 8.0
+
+# Default two-worksheet Excel structure
+DEFAULT_PRODUCT_SHEET = "Product Master"
+DEFAULT_BARCODE_SHEET = "Barcode Master"
+
+PRODUCT_LOGICAL_FIELDS = (
+    "item_no",
     "product_name",
-    "sticker_code",
     "line_1",
     "line_2",
     "line_3",
     "line_4",
     "line_5",
     "line_6",
+    "barcode_no",
 )
 
-DEFAULT_COLUMN_HEADERS = {
-    "plan_no": "Plan No.",
+DEFAULT_PRODUCT_HEADERS = {
+    "item_no": "Item No.",
     "product_name": "Product Name",
-    "sticker_code": "Sticker Code",
     "line_1": "Line 1",
     "line_2": "Line 2",
     "line_3": "Line 3",
     "line_4": "Line 4",
     "line_5": "Line 5",
     "line_6": "Line 6",
+    "barcode_no": "Barcode No.",
 }
 
-DEFAULT_COLOUR_MASTER = [
-    {"sticker_code": "01", "colour_name": "Red", "hex_code": "#D92D35"},
-    {"sticker_code": "02", "colour_name": "Blue", "hex_code": "#2563EB"},
-    {"sticker_code": "03", "colour_name": "Green", "hex_code": "#16A34A"},
-    {"sticker_code": "04", "colour_name": "Black", "hex_code": "#000000"},
-    {"sticker_code": "05", "colour_name": "Yellow", "hex_code": "#FACC15"},
-]
+BARCODE_LOGICAL_FIELDS = (
+    "item_no",
+    "product_name",
+    "barcode_no",
+)
 
-UNKNOWN_COLOUR_HEX = "#64748B"  # Neutral slate used only as visual warning indicator
-UNKNOWN_COLOUR_NAME = "Unknown"
+DEFAULT_BARCODE_HEADERS = {
+    "item_no": "Item No.",
+    "product_name": "Product Name",
+    "barcode_no": "Barcode No.",
+}
 
 
 def get_project_root() -> Path:

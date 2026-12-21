@@ -7,10 +7,9 @@ from typing import Optional
 
 from PIL import Image
 
-from models.colour import ColourResolution
 from models.exceptions import PrinterError, PrinterNotFoundError
 from models.layout import LayoutConfig, StickerLayoutPlan
-from models.printer import MediaSensorType, MonochromePrintMode, PrintExecutionResult, PrinterConfig
+from models.printer import MediaSensorType, PrintExecutionResult, PrinterConfig
 from models.product import ProductRecord, StickerLine
 from printer.base_printer import BasePrinter
 from services.layout_service import LayoutService
@@ -87,18 +86,17 @@ class TSCPrinter(BasePrinter):
         quantity: int,
         config: PrinterConfig,
     ) -> tuple[bytes, str]:
-        """Return (raw_tspl_bytes, human_readable_tspl_summary) using exact layout coordinates."""
+        """Return (raw_tspl_bytes, human_readable_tspl_summary) using exact shared rendering."""
         dots_per_mm = 8.0 if config.dpi == 203 else (config.dpi / 25.4)
         mono_img = self._preview.render_sticker_image(
             plan=plan,
             px_per_mm=dots_per_mm,
             show_guides=False,
-            monochrome_mode=config.monochrome_mode,
+            for_thermal_print=True,
         )
         width_bytes, height_px, bitmap_bytes = _pack_tspl_bitmap(mono_img)
 
         header_lines = self.build_setup_header(config)
-        # Keep printable text preview cleanly separate from raw binary bitmap bytes
         text_summary = "\n".join(
             [
                 *header_lines,
@@ -120,12 +118,22 @@ class TSCPrinter(BasePrinter):
         quantity: int,
         config: PrinterConfig,
     ) -> str:
-        """Generate diagnostic TSPL TEXT representation showing coordinates mapped from LayoutPlan."""
+        """Generate diagnostic TSPL summary showing exact coordinates of all 3 zones."""
         lines = self.build_setup_header(config)
-        if config.monochrome_mode == MonochromePrintMode.FULL_THERMAL_WITH_BANNER:
-            w_dots = _mm_to_dots(plan.sticker_width_mm, config.dpi)
-            h_dots = _mm_to_dots(plan.header_height_mm, config.dpi)
-            lines.append(f"BAR 0,0,{w_dots},{h_dots}")
+        lines.append(
+            f"; Zone 1 Header: x=0 y=0 w={plan.header_width_mm:g}mm h={plan.header_height_mm:g}mm"
+        )
+        lines.append(
+            f"; Zone 2 Body: x={plan.body_x_mm:g}mm y={plan.body_top_mm:g}mm "
+            f"w={plan.body_width_mm:g}mm h={plan.body_height_mm:g}mm"
+        )
+        if plan.barcode_zone and plan.barcode_zone.active:
+            bz = plan.barcode_zone
+            lines.append(
+                f"; Zone 3 Barcode ({bz.format.value.upper()} {bz.rotation.value}deg): "
+                f"x={bz.zone_x_mm:g}mm y={bz.zone_y_mm:g}mm w={bz.zone_width_mm:g}mm h={bz.zone_height_mm:g}mm "
+                f"data='{bz.data}'"
+            )
 
         for item in plan.lines:
             x_dots = max(0, _mm_to_dots(item.text_x_mm, config.dpi))
@@ -134,6 +142,11 @@ class TSCPrinter(BasePrinter):
             x_scale = max(1, round(item.font_width_scale, 2))
             safe_txt = item.text.replace('"', "'")
             lines.append(f'TEXT {x_dots},{y_dots},"0",0,{h_pts},{x_scale},"{safe_txt}"')
+        if plan.barcode_zone and plan.barcode_zone.active:
+            bz = plan.barcode_zone
+            bx = max(0, _mm_to_dots(bz.draw_x_mm, config.dpi))
+            by = max(0, _mm_to_dots(bz.draw_y_mm, config.dpi))
+            lines.append(f"; Rendered via BITMAP for exact WYSIWYG parity at ({bx},{by}) dots")
         lines.append(f"PRINT {quantity},1")
         return "\n".join(lines)
 
@@ -218,43 +231,46 @@ class TSCPrinter(BasePrinter):
                 printer_name="Simulated TSC Printer",
                 backend_used=f"{self.backend_name} [Simulation]",
                 quantity=quantity,
-                message=f"Simulated {quantity} sticker(s) for Plan '{plan.plan_no}' (no hardware connected).",
+                message=f"Simulated {quantity} sticker(s) for Item No. '{plan.item_no}' (no hardware connected).",
                 tspl_preview=summary,
             )
 
         self.send_raw_bytes(
             config.printer_name,
             payload,
-            doc_title=f"SmartLabel-{plan.plan_no}x{quantity}",
+            doc_title=f"SmartLabel-{plan.item_no}x{quantity}",
         )
         return PrintExecutionResult(
             success=True,
             printer_name=config.printer_name,
             backend_used=self.backend_name,
             quantity=quantity,
-            message=f"Submitted {quantity} sticker(s) for Plan '{plan.plan_no}' to '{config.printer_name}'.",
+            message=f"Submitted {quantity} sticker(s) for Item No. '{plan.item_no}' to '{config.printer_name}'.",
             tspl_preview=summary,
         )
 
     def test_print(self, config: PrinterConfig) -> PrintExecutionResult:
         test_product = ProductRecord(
-            plan_no="TEST-000",
-            product_name="TSC 100x60 Test Label",
-            sticker_code="04",
-            raw_lines=["SMARTLABEL TEST PRINT", "100 x 60 MM LANDSCAPE", f"DPI: {config.dpi}", None, None, None],
+            item_no="TEST-000",
+            product_name="TSC 100x60 Three-Zone Test Label",
+            barcode_no="123456789012",
+            barcode_from_master=True,
+            barcode_status="valid",
+            raw_lines=[
+                "SMARTLABEL TEST PRINT",
+                "100 x 60 MM LANDSCAPE",
+                f"DPI {config.dpi} | SPD {config.speed} | DEN {config.darkness}",
+                "THREE-ZONE MONOCHROME LAYOUT",
+                None,
+                None,
+            ],
             populated_lines=[
                 StickerLine(line_number=1, text="SMARTLABEL TEST PRINT"),
                 StickerLine(line_number=2, text="100 x 60 MM LANDSCAPE"),
                 StickerLine(line_number=3, text=f"DPI {config.dpi} | SPD {config.speed} | DEN {config.darkness}"),
+                StickerLine(line_number=4, text="THREE-ZONE MONOCHROME LAYOUT"),
             ],
             source_name="Diagnostic",
         )
-        colour = ColourResolution(
-            sticker_code="04",
-            found=True,
-            colour_name="Black",
-            hex_code="#000000",
-            contrast_text_hex="#FFFFFF",
-        )
-        plan = LayoutService().compute_layout(test_product, colour, LayoutConfig())
+        plan = LayoutService().compute_layout(test_product, LayoutConfig())
         return self.print_sticker(plan=plan, quantity=1, config=config)

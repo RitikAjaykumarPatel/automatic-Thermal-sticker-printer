@@ -19,9 +19,9 @@ class PrintHistoryEntry(BaseModel):
     """Recorded sticker print job stored in SQLite."""
 
     id: Optional[int] = None
-    plan_no: str
+    item_no: str
     product_name: str
-    sticker_code: str
+    barcode_no: str = ""
     quantity: int = Field(..., ge=1)
     printed_at: datetime = Field(default_factory=datetime.now)
     printer_name: str
@@ -29,3 +29,4 @@ class PrintHistoryEntry(BaseModel):
     status: PrintStatus
     error_details: Optional[str] = None
     backend_used: Optional[str] = None
+    legacy_plan_no: Optional[str] = None

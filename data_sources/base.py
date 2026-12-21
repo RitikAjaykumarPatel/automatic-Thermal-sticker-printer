@@ -1,4 +1,4 @@
-"""Abstract base interface for interchangeable SmartLabel data sources."""
+"""Abstract base interface for SmartLabel data sources."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from models.product import LookupResult, ProductRecord
+from models.product import ExcelValidationReport, LookupResult, ProductRecord
 
 
 class ConnectionTestResult(BaseModel):
@@ -20,29 +20,29 @@ class ConnectionTestResult(BaseModel):
 
 
 class BaseDataSource(ABC):
-    """Contract that all SmartLabel data sources (Excel, ERP, MockERP) must implement."""
+    """Contract for SmartLabel product data sources."""
 
     @property
     @abstractmethod
     def source_name(self) -> str:
-        """Human-readable name of the data source (e.g. 'Excel', 'eCCOUNT ERP')."""
+        """Human-readable name of the data source (e.g. 'Excel')."""
 
     @abstractmethod
     def test_connection(self) -> ConnectionTestResult:
         """Verify that the data source is configured, reachable, and readable."""
 
     @abstractmethod
-    def lookup_plan(self, plan_no: str) -> LookupResult:
-        """Look up a single product strictly by exact Plan No. (preserving leading zeros)."""
+    def search(self, query: str) -> LookupResult:
+        """Search by exact Item No. or partial Product Name."""
 
-    def list_available_plans(self, limit: int = 100) -> list[str]:
-        """Optional helper to list available Plan Numbers for quick diagnostics."""
-        return []
+    def reload_and_validate(self) -> ExcelValidationReport:
+        """Explicitly reload and validate the data source snapshot."""
+        raise NotImplementedError
 
     def list_products(self, limit: int = 500) -> list[ProductRecord]:
-        """Optional helper returning product records for in-app browsing."""
+        """Return loaded product records for in-app browsing."""
         return []
 
-    def scan_duplicate_plans(self) -> dict[str, list[int]]:
-        """Optional helper returning duplicate Plan Numbers and their row locations."""
-        return {}
+    def get_last_validation_report(self) -> Optional[ExcelValidationReport]:
+        """Return the latest validation report, if available."""
+        return None

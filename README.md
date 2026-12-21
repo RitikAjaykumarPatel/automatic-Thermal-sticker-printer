@@ -16,6 +16,8 @@
 - **TSC & Windows Printing**: Modular `TSPL2` raw spooler backend (203/300 DPI, Gap/Black Mark/Continuous media sensor, speed, darkness, offsets, calibration, test print) plus standard Windows printer driver fallback.
 - **SQLite Print History**: Full audit log of printed, failed, and cancelled jobs with search, filtering, and confirmed reprinting.
 - **Layout Alignment**: Header and lower sticker lines support left, center, right, and justified word spacing in the Sticker Designer.
+- **Concurrent Excel Use**: SmartLabel reads the workbook without locking or modifying it, so it can remain open in Excel; updates to the active workbook are detected and can be synced into the current lookup.
+- **Custom Desktop Shortcut**: Choose the executable and an optional `.ico` shortcut icon in Application Settings, then create/update the shortcut or open the Desktop folder.
 
 ### Using an Excel Workbook with SmartLabel's Database
 
@@ -98,18 +100,22 @@ python build/build_exe.py
 
 # Build and automatically create a Desktop shortcut
 python build/build_exe.py --shortcut
+
 ```
 
 This packages SmartLabel via PyInstaller into `dist/SmartLabel/` (containing `SmartLabel.exe` with the embedded `assets/smartlabel.ico` icon, bundled assets, and guides) so target Windows computers do not require Python installed.
 
 ### Creating & Accessing the Desktop Shortcut
 
-- **Inside SmartLabel**: Open **Application Settings → Desktop Shortcut & Quick Launch** and click **Create Desktop Shortcut** (or **Open Desktop Folder** to view it in Explorer).
-- **From Command Line**: Run `python scripts/create_desktop_shortcut.py` (or `--remove` to delete it).
+- **Inside SmartLabel**: Open **Application Settings → Desktop Shortcut & Quick Launch**, optionally select an executable and `.ico` shortcut icon, then click **Create Desktop Shortcut** (or **Open Desktop Folder** to view it in Explorer).
+- **From Command Line**: Run `python scripts/create_desktop_shortcut.py` (optionally with `--exe path\to\SmartLabel.exe` and `--icon path\to\icon.ico`; use `--remove` to delete it).
+
+The selected `.ico` in Application Settings changes the Desktop shortcut icon. The icon embedded in a rebuilt executable is controlled by `assets/smartlabel.ico`.
 
 ---
 
 ## Additional Documentation
 
+- [Project Structure Guide](docs/PROJECT_STRUCTURE.md)
 - [Printer Setup Guide](docs/PRINTER_SETUP_GUIDE.md)
 - [eCCOUNT ERP Integration Guide](docs/ERP_INTEGRATION_GUIDE.md)

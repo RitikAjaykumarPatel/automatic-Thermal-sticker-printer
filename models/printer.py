@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from config.constants import DEFAULT_GAP_MM, STICKER_HEIGHT_MM, STICKER_WIDTH_MM
 
@@ -22,13 +22,10 @@ class MediaSensorType(str, Enum):
     CONTINUOUS = "continuous"
 
 
-class MonochromePrintMode(str, Enum):
-    PREPRINTED_HEADER = "preprinted_header"
-    FULL_THERMAL_WITH_BANNER = "full_thermal_with_banner"
-
-
 class PrinterConfig(BaseModel):
     """Persisted printer settings for TSC and Windows driver fallback."""
+
+    model_config = ConfigDict(extra="ignore")
 
     printer_name: str = Field(default="")
     backend: PrinterBackend = PrinterBackend.AUTO
@@ -39,10 +36,9 @@ class PrinterConfig(BaseModel):
     black_mark_mm: float = Field(default=2.0, ge=0.0, le=20.0)
     sensor_type: MediaSensorType = MediaSensorType.GAP
     speed: int = Field(default=4, ge=1, le=14)
-    darkness: int = Field(default=8, ge=0, le=15)
+    darkness: int = Field(default=10, ge=0, le=15)
     offset_x_mm: float = Field(default=0.0, ge=-20.0, le=20.0)
     offset_y_mm: float = Field(default=0.0, ge=-20.0, le=20.0)
-    monochrome_mode: MonochromePrintMode = MonochromePrintMode.PREPRINTED_HEADER
     confirm_before_print: bool = True
     simulate_if_no_printer: bool = False
 

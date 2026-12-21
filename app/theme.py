@@ -1,4 +1,4 @@
-"""Premium industrial SaaS light theme stylesheet for SmartLabel."""
+"""SmartLabel Industrial light-mode design system stylesheet."""
 
 from __future__ import annotations
 
@@ -7,38 +7,46 @@ PALETTE = {
     "bg_sidebar": "#FFFFFF",
     "bg_card": "#FFFFFF",
     "bg_subtle": "#F8FAFC",
+    "bg_inset": "#F1F5F9",
     "bg_input": "#FFFFFF",
     "border": "#E2E8F0",
     "border_strong": "#CBD5E1",
-    "text_primary": "#0F172A",
-    "text_secondary": "#475569",
+    "text_primary": "#1A1B23",
+    "text_secondary": "#434655",
     "text_muted": "#64748B",
-    "accent": "#1D4ED8",
-    "accent_hover": "#1E40AF",
-    "accent_soft": "#EFF6FF",
+    "accent": "#0037B0",
+    "accent_hover": "#1D4ED8",
+    "accent_soft": "#E8EEFF",
     "success": "#15803D",
     "success_bg": "#DCFCE7",
+    "success_text": "#14532D",
     "warning": "#B45309",
     "warning_bg": "#FEF3C7",
-    "error": "#DC2626",
-    "error_bg": "#FEE2E2",
+    "warning_text": "#78350F",
+    "error": "#BA1A1A",
+    "error_bg": "#FFDAD6",
+    "error_text": "#93000A",
 }
 
 
 def build_stylesheet() -> str:
-    """Return application-wide QSS stylesheet for clean industrial light theme."""
+    """Return application-wide QSS implementing the SmartLabel Industrial palette."""
     p = PALETTE
     return f"""
     QMainWindow, QWidget {{
         background-color: {p['bg_app']};
         color: {p['text_primary']};
-        font-family: "Segoe UI", "Arial", sans-serif;
+        font-family: "Segoe UI", "Lato", "Arial", sans-serif;
         font-size: 13px;
+    }}
+
+    QDialog {{
+        background-color: {p['bg_app']};
     }}
 
     QFrame#Sidebar {{
         background-color: {p['bg_sidebar']};
-        border-right: 1px solid {p['border']};
+        border-right: 1px solid {p['border_strong']};
     }}
 
     QFrame#TopHeader {{
@@ -48,8 +56,8 @@ def build_stylesheet() -> str:
 
     QFrame#Card {{
         background-color: {p['bg_card']};
-        border: 1px solid {p['border']};
-        border-radius: 10px;
+        border: 1px solid {p['border_strong']};
+        border-radius: 12px;
     }}
 
     QFrame#SubCard {{
@@ -59,7 +67,7 @@ def build_stylesheet() -> str:
     }}
 
     QLabel#PageTitle {{
-        font-size: 18px;
+        font-size: 20px;
         font-weight: 700;
         color: {p['text_primary']};
         background: transparent;
@@ -71,8 +79,17 @@ def build_stylesheet() -> str:
         background: transparent;
     }}
 
+    QLabel#NavGroupHeader {{
+        font-size: 11px;
+        font-weight: 700;
+        color: {p['text_muted']};
+        letter-spacing: 0.6px;
+        padding: 8px 10px 4px 10px;
+        background: transparent;
+    }}
+
     QLabel#SectionTitle {{
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 700;
         color: {p['text_primary']};
         background: transparent;
@@ -80,14 +97,23 @@ def build_stylesheet() -> str:
 
     QLabel#FieldLabel {{
         font-size: 11px;
-        font-weight: 600;
+        font-weight: 700;
         color: {p['text_secondary']};
+        letter-spacing: 0.3px;
+        background: transparent;
+    }}
+
+    QLabel#MonoValue {{
+        font-family: "Consolas", "Courier New", monospace;
+        font-size: 13px;
+        font-weight: 700;
+        color: {p['text_primary']};
         background: transparent;
     }}
 
     QPushButton#NavButton {{
         text-align: left;
-        padding: 10px 14px;
+        padding: 10px 12px;
         border-radius: 8px;
         border: none;
         background-color: transparent;
@@ -96,18 +122,44 @@ def build_stylesheet() -> str:
         font-size: 13px;
     }}
     QPushButton#NavButton:hover {{
-        background-color: {p['bg_subtle']};
+        background-color: {p['bg_inset']};
         color: {p['text_primary']};
     }}
     QPushButton#NavButton:checked {{
         background-color: {p['accent_soft']};
         color: {p['accent']};
+        font-weight: 700;
+    }}
+
+    QPushButton#AdminLockButton {{
+        background-color: #FEF2F2;
+        color: {p['error']};
+        border: 1px solid #FCA5A5;
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-weight: 700;
+    }}
+    QPushButton#AdminLockButton:hover {{
+        background-color: #FEE2E2;
+    }}
+
+    QPushButton#AdminLoginButton {{
+        background-color: {p['bg_card']};
+        color: {p['text_primary']};
+        border: 1px solid {p['border_strong']};
+        border-radius: 8px;
+        padding: 10px 12px;
+        font-weight: 700;
+    }}
+    QPushButton#AdminLoginButton:hover {{
+        background-color: {p['bg_inset']};
+        border-color: {p['accent']};
     }}
 
     QPushButton {{
         background-color: {p['bg_card']};
         border: 1px solid {p['border_strong']};
-        border-radius: 7px;
+        border-radius: 8px;
         padding: 7px 14px;
         font-weight: 600;
         color: {p['text_primary']};
@@ -145,6 +197,7 @@ def build_stylesheet() -> str:
         background-color: #FEF2F2;
         color: {p['error']};
         border: 1px solid #FECACA;
+        border-radius: 8px;
     }}
     QPushButton#DangerButton:hover {{
         background-color: #FEE2E2;
@@ -153,7 +206,7 @@ def build_stylesheet() -> str:
     QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
         background-color: {p['bg_input']};
         border: 1px solid {p['border_strong']};
-        border-radius: 7px;
+        border-radius: 8px;
         padding: 7px 10px;
         color: {p['text_primary']};
         min-height: 20px;
@@ -166,11 +219,10 @@ def build_stylesheet() -> str:
         color: {p['text_primary']};
     }}
 
-    QLineEdit#PlanInput {{
-        font-size: 17px;
-        font-weight: 700;
+    QLineEdit#SearchInput {{
+        font-size: 16px;
+        font-weight: 600;
         padding: 10px 12px;
-        letter-spacing: 0.5px;
     }}
 
     QSpinBox#QuantityInput {{
@@ -198,25 +250,39 @@ def build_stylesheet() -> str:
         border-bottom: 1px solid {p['border']};
     }}
 
+    QTabWidget::pane {{
+        border: 1px solid {p['border_strong']};
+        border-radius: 10px;
+        background-color: {p['bg_card']};
+        top: -1px;
+    }}
+    QTabBar::tab {{
+        background-color: {p['bg_inset']};
+        color: {p['text_secondary']};
+        border: 1px solid {p['border']};
+        border-bottom: none;
+        border-top-left-radius: 8px;
+        border-top-right-radius: 8px;
+        padding: 8px 14px;
+        margin-right: 4px;
+        font-weight: 600;
+    }}
+    QTabBar::tab:selected {{
+        background-color: {p['bg_card']};
+        color: {p['accent']};
+        font-weight: 700;
+    }}
+
     QScrollArea {{
         border: none;
         background: transparent;
     }}
 
-    QGroupBox {{
-        font-weight: 700;
+    QCheckBox {{
+        spacing: 8px;
+        font-weight: 500;
         color: {p['text_primary']};
-        border: 1px solid {p['border']};
-        border-radius: 8px;
-        margin-top: 10px;
-        padding-top: 14px;
-        background-color: {p['bg_card']};
-    }}
-    QGroupBox::title {{
-        subcontrol-origin: margin;
-        left: 12px;
-        padding: 0 6px;
-        background-color: {p['bg_card']};
+        background: transparent;
     }}
 
     QPlainTextEdit {{
@@ -229,11 +295,11 @@ def build_stylesheet() -> str:
     }}
 
     QToolTip {{
-        background-color: #0F172A;
+        background-color: #1A1B23;
         color: #FFFFFF;
         border: none;
         padding: 6px 8px;
-        border-radius: 5px;
+        border-radius: 6px;
         font-size: 12px;
     }}
     """

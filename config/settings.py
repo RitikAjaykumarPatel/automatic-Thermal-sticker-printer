@@ -1,4 +1,4 @@
-"""Settings persistence and credential protection helpers."""
+"""Settings persistence and Windows DPAPI secret-protection helpers."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import base64
 import json
 import logging
 import os
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from models.settings import AppSettings
 
@@ -18,7 +18,7 @@ logger = logging.getLogger("smartlabel.settings")
 _DPAPI_PREFIX = "dpapi:"
 
 
-def _protect_secret(plaintext: str) -> str:
+def protect_secret(plaintext: str) -> str:
     """Encrypt secret with Windows DPAPI when available; otherwise return as-is."""
     if not plaintext or os.name != "nt":
         return plaintext
@@ -50,7 +50,7 @@ def _protect_secret(plaintext: str) -> str:
     return plaintext
 
 
-def _unprotect_secret(stored: str) -> str:
+def unprotect_secret(stored: str) -> str:
     """Decrypt DPAPI-protected secret if prefixed."""
     if not stored or not stored.startswith(_DPAPI_PREFIX) or os.name != "nt":
         return stored
@@ -92,7 +92,7 @@ class SettingsManager:
         self._db = db
 
     def load(self) -> AppSettings:
-        """Load persisted AppSettings or return defaults."""
+        """Load persisted AppSettings or return defaults (migrating legacy keys safely)."""
         raw = self._db.get_setting(self.SETTINGS_KEY)
         if not raw:
             settings = AppSettings()
@@ -100,26 +100,26 @@ class SettingsManager:
             return settings
         try:
             data = json.loads(raw)
-            settings = AppSettings.model_validate(data)
-            settings.erp.api_key_or_token = _unprotect_secret(settings.erp.api_key_or_token)
-            settings.erp.password = _unprotect_secret(settings.erp.password)
-            return settings
+            if isinstance(data, dict):
+                # Legacy migration: map worksheet_name -> product_sheet_name if absent
+                excel = data.get("excel")
+                if isinstance(excel, dict) and "worksheet_name" in excel and not excel.get("product_sheet_name"):
+                    excel["product_sheet_name"] = excel.get("worksheet_name") or "Product Master"
+            return AppSettings.model_validate(data)
         except Exception as exc:
             logger.error("Corrupted settings in DB (%s); falling back to defaults.", exc)
             return AppSettings()
 
     def save(self, settings: AppSettings) -> None:
-        """Persist AppSettings to SQLite with protected ERP credentials."""
-        copy_settings = settings.model_copy(deep=True)
-        copy_settings.erp.api_key_or_token = _protect_secret(copy_settings.erp.api_key_or_token)
-        copy_settings.erp.password = _protect_secret(copy_settings.erp.password)
-        payload = copy_settings.model_dump_json()
+        """Persist AppSettings to SQLite."""
+        payload = settings.model_dump_json()
         self._db.set_setting(self.SETTINGS_KEY, payload)
 
-    def update_last_excel(self, workbook_path: str, worksheet_name: str) -> AppSettings:
-        """Convenience helper to remember last selected Excel workbook and sheet."""
+    def update_last_excel(self, workbook_path: str, product_sheet: str, barcode_sheet: str) -> AppSettings:
+        """Convenience helper to remember last selected Excel workbook and sheets."""
         settings = self.load()
         settings.excel.workbook_path = workbook_path
-        settings.excel.worksheet_name = worksheet_name
+        settings.excel.product_sheet_name = product_sheet
+        settings.excel.barcode_sheet_name = barcode_sheet
         self.save(settings)
         return settings

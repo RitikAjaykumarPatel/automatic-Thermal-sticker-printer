@@ -1,4 +1,4 @@
-"""Main Operator Dashboard (two-column Product Operations + Live Preview)."""
+"""Main Operator Dashboard (clean two-column Print Stickers workflow)."""
 
 from __future__ import annotations
 
@@ -20,34 +20,62 @@ from PySide6.QtWidgets import (
 )
 
 from app.state import SmartLabelController
+from app.widgets.auth_dialogs import ProductSelectionDialog
+from app.widgets.sheet_browser_dialog import ConnectedSheetDialog
 from app.widgets.status_badge import StatusBadge
 from app.widgets.sticker_preview import StickerPreviewWidget
 from models.exceptions import SmartLabelError
+from models.layout import MissingBarcodePolicy
 from models.print_job import PrintHistoryEntry, PrintStatus
-from models.printer import MonochromePrintMode
 
 
 class DashboardView(QWidget):
-    """Streamlined operator workflow: Plan No -> Verify -> Preview -> Quantity -> Print."""
+    """Streamlined operator workflow: Search -> Verify Product -> Verify Sticker -> Quantity -> Print."""
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._ctrl = controller
         self._build_ui()
         self._bind_signals()
-        self._refresh_source_banner()
+        self._update_step_pills()
         self._update_print_button_state()
 
     def _build_ui(self) -> None:
-        outer = QHBoxLayout(self)
-        outer.setContentsMargins(20, 18, 20, 18)
+        outer_root = QVBoxLayout(self)
+        outer_root.setContentsMargins(20, 14, 20, 16)
+        outer_root.setSpacing(12)
+
+        # Compact workflow step strip
+        steps_row = QHBoxLayout()
+        steps_row.setSpacing(6)
+        self._step_pills: list[StatusBadge] = []
+        step_labels = [
+            "1. Item No. / Name",
+            "2. Verify Product",
+            "3. Verify Sticker",
+            "4. Quantity",
+            "5. Print",
+        ]
+        for idx, text in enumerate(step_labels):
+            pill = StatusBadge(text, "info" if idx == 0 else "neutral")
+            self._step_pills.append(pill)
+            steps_row.addWidget(pill)
+            if idx < len(step_labels) - 1:
+                arrow = QLabel("→")
+                arrow.setStyleSheet("color: #94A3B8; font-weight: 700; background: transparent;")
+                steps_row.addWidget(arrow)
+        steps_row.addStretch(1)
+        outer_root.addLayout(steps_row)
+
+        # Main two-column layout
+        outer = QHBoxLayout()
         outer.setSpacing(18)
 
-        # LEFT COLUMN: Product Operations (scrollable for smaller screens)
+        # LEFT COLUMN: Controls
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
         left_scroll.setMinimumWidth(420)
-        left_scroll.setMaximumWidth(520)
+        left_scroll.setMaximumWidth(510)
 
         left_container = QWidget()
         left_container.setStyleSheet("background: transparent;")
@@ -55,19 +83,7 @@ class DashboardView(QWidget):
         left_layout.setContentsMargins(0, 0, 4, 0)
         left_layout.setSpacing(14)
 
-        # Data source & printer quick status strip
-        self._env_card = QFrame()
-        self._env_card.setObjectName("SubCard")
-        env_layout = QHBoxLayout(self._env_card)
-        env_layout.setContentsMargins(12, 8, 12, 8)
-        self._source_badge = StatusBadge("Excel Mode", "info")
-        self._printer_status_label = QLabel("Printer: Not selected")
-        self._printer_status_label.setObjectName("PageSubtitle")
-        env_layout.addWidget(self._source_badge)
-        env_layout.addWidget(self._printer_status_label, stretch=1)
-        left_layout.addWidget(self._env_card)
-
-        # STEP 1: Enter Plan No.
+        # Card 1: Unified Search
         step1_card = QFrame()
         step1_card.setObjectName("Card")
         s1 = QVBoxLayout(step1_card)
@@ -75,9 +91,9 @@ class DashboardView(QWidget):
         s1.setSpacing(10)
 
         s1_hdr = QHBoxLayout()
-        s1_title = QLabel("1. Enter Plan No.")
+        s1_title = QLabel("1. Enter Item No. or Product Name")
         s1_title.setObjectName("SectionTitle")
-        self._match_badge = StatusBadge("Awaiting Plan No.", "neutral")
+        self._match_badge = StatusBadge("Ready", "neutral")
         s1_hdr.addWidget(s1_title)
         s1_hdr.addStretch(1)
         s1_hdr.addWidget(self._match_badge)
@@ -85,229 +101,234 @@ class DashboardView(QWidget):
 
         search_row = QHBoxLayout()
         search_row.setSpacing(8)
-        self._plan_input = QLineEdit()
-        self._plan_input.setObjectName("PlanInput")
-        self._plan_input.setPlaceholderText("e.g. 01291 (press Enter)")
-        self._plan_input.setToolTip("Enter exact Plan No. (leading zeros preserved) and press Enter.")
-        self._search_btn = QPushButton("Lookup")
-        self._search_btn.setMinimumHeight(42)
-        self._clear_btn = QPushButton("Clear")
-        self._clear_btn.setMinimumHeight(42)
-        search_row.addWidget(self._plan_input, stretch=1)
+        self._search_input = QLineEdit()
+        self._search_input.setObjectName("SearchInput")
+        self._search_input.setPlaceholderText("e.g. 01291 or Cotton Shirt")
+        self._search_input.setToolTip("Exact Item No. loads directly. Partial Product Name shows matching products.")
+        self._search_btn = QPushButton("Search Product")
+        self._search_btn.setObjectName("PrimaryButton")
+        self._search_btn.setMinimumHeight(44)
+        search_row.addWidget(self._search_input, stretch=1)
         search_row.addWidget(self._search_btn)
-        search_row.addWidget(self._clear_btn)
         s1.addLayout(search_row)
 
-        # Alert banner for NOT FOUND / Duplicate / Errors
+        tools_row = QHBoxLayout()
+        tools_row.setSpacing(8)
+        self._browse_btn = QPushButton("Browse Catalog")
+        self._clear_btn = QPushButton("Clear")
+        tools_row.addWidget(self._browse_btn)
+        tools_row.addWidget(self._clear_btn)
+        tools_row.addStretch(1)
+        s1.addLayout(tools_row)
+
         self._lookup_alert = QLabel("")
         self._lookup_alert.setWordWrap(True)
         self._lookup_alert.setVisible(False)
         s1.addWidget(self._lookup_alert)
         left_layout.addWidget(step1_card)
 
-        # STEP 2: Verify Product Name & Sticker Code
+        # Card 2: Product & Sticker Content (read-only)
         step2_card = QFrame()
         step2_card.setObjectName("Card")
         s2 = QVBoxLayout(step2_card)
         s2.setContentsMargins(16, 14, 16, 14)
         s2.setSpacing(10)
 
-        s2_title = QLabel("2. Verify Product & Colour")
+        s2_hdr = QHBoxLayout()
+        s2_title = QLabel("2. Product & Sticker Content")
         s2_title.setObjectName("SectionTitle")
-        s2.addWidget(s2_title)
+        self._line_count_badge = StatusBadge("0 of 6 lines", "neutral")
+        s2_hdr.addWidget(s2_title)
+        s2_hdr.addStretch(1)
+        s2_hdr.addWidget(self._line_count_badge)
+        s2.addLayout(s2_hdr)
 
-        lbl_pname = QLabel("PRODUCT NAME (READ-ONLY)")
-        lbl_pname.setObjectName("FieldLabel")
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(10)
+
+        item_col = QVBoxLayout()
+        item_col.setSpacing(3)
+        lbl_item = QLabel("ITEM NO.")
+        lbl_item.setObjectName("FieldLabel")
+        self._item_no_field = QLineEdit()
+        self._item_no_field.setReadOnly(True)
+        self._item_no_field.setPlaceholderText("—")
+        self._item_no_field.setMaximumWidth(135)
+        self._item_no_field.setStyleSheet("font-family: Consolas, monospace; font-weight: 700; font-size: 14px;")
+        item_col.addWidget(lbl_item)
+        item_col.addWidget(self._item_no_field)
+
+        name_col = QVBoxLayout()
+        name_col.setSpacing(3)
+        lbl_name = QLabel("PRODUCT NAME (READ-ONLY)")
+        lbl_name.setObjectName("FieldLabel")
         self._product_name_field = QLineEdit()
         self._product_name_field.setReadOnly(True)
         self._product_name_field.setPlaceholderText("—")
-        self._product_name_field.setStyleSheet(
-            "QLineEdit { font-size: 15px; font-weight: 700; padding: 9px 11px; }"
-        )
-        s2.addWidget(lbl_pname)
-        s2.addWidget(self._product_name_field)
+        self._product_name_field.setStyleSheet("font-weight: 700; font-size: 14px;")
+        name_col.addWidget(lbl_name)
+        name_col.addWidget(self._product_name_field)
 
-        colour_row = QHBoxLayout()
-        colour_row.setSpacing(10)
-        code_col = QVBoxLayout()
-        code_col.setSpacing(4)
-        lbl_scode = QLabel("STICKER CODE")
-        lbl_scode.setObjectName("FieldLabel")
-        self._sticker_code_field = QLineEdit()
-        self._sticker_code_field.setReadOnly(True)
-        self._sticker_code_field.setPlaceholderText("—")
-        self._sticker_code_field.setMaximumWidth(120)
-        code_col.addWidget(lbl_scode)
-        code_col.addWidget(self._sticker_code_field)
+        meta_row.addLayout(item_col)
+        meta_row.addLayout(name_col, stretch=1)
+        s2.addLayout(meta_row)
 
-        swatch_col = QVBoxLayout()
-        swatch_col.setSpacing(4)
-        lbl_colour = QLabel("HEADER COLOUR (PRE-PRINTED / PREVIEW)")
-        lbl_colour.setObjectName("FieldLabel")
-        swatch_box = QHBoxLayout()
-        self._colour_swatch = QFrame()
-        self._colour_swatch.setFixedSize(28, 28)
-        self._colour_swatch.setStyleSheet(
-            "background-color: #E2E8F0; border: 1px solid #94A3B8; border-radius: 6px;"
-        )
-        self._colour_label = QLabel("Not loaded")
-        self._colour_label.setStyleSheet("font-weight: 600; color: #334155;")
-        swatch_box.addWidget(self._colour_swatch)
-        swatch_box.addWidget(self._colour_label, stretch=1)
-        swatch_col.addWidget(lbl_colour)
-        swatch_col.addLayout(swatch_box)
+        # Barcode availability row
+        bc_row = QHBoxLayout()
+        bc_row.setSpacing(8)
+        bc_lbl = QLabel("BARCODE NO.")
+        bc_lbl.setObjectName("FieldLabel")
+        self._barcode_no_field = QLineEdit()
+        self._barcode_no_field.setReadOnly(True)
+        self._barcode_no_field.setPlaceholderText("—")
+        self._barcode_no_field.setStyleSheet("font-family: Consolas, monospace; font-weight: 700;")
+        self._barcode_status_badge = StatusBadge("No Product", "neutral")
+        bc_row.addWidget(bc_lbl)
+        bc_row.addWidget(self._barcode_no_field, stretch=1)
+        bc_row.addWidget(self._barcode_status_badge)
+        s2.addLayout(bc_row)
 
-        colour_row.addLayout(code_col)
-        colour_row.addLayout(swatch_col, stretch=1)
-        s2.addLayout(colour_row)
+        # Populated sticker lines
+        self._lines_container = QVBoxLayout()
+        self._lines_container.setSpacing(6)
+        ph = QLabel("Line 1 (Header) and populated Lines 2–6 will appear here.")
+        ph.setObjectName("PageSubtitle")
+        self._lines_container.addWidget(ph)
+        s2.addLayout(self._lines_container)
         left_layout.addWidget(step2_card)
 
-        # STEP 3: Populated Sticker Lines
+        # Card 3: Quantity & Print
         step3_card = QFrame()
         step3_card.setObjectName("Card")
         s3 = QVBoxLayout(step3_card)
         s3.setContentsMargins(16, 14, 16, 14)
-        s3.setSpacing(8)
+        s3.setSpacing(10)
 
-        s3_hdr = QHBoxLayout()
-        s3_title = QLabel("3. Retrieved Sticker Lines")
+        s3_title = QLabel("3. Quantity & Print")
         s3_title.setObjectName("SectionTitle")
-        self._line_count_badge = StatusBadge("0 lines populated", "neutral")
-        s3_hdr.addWidget(s3_title)
-        s3_hdr.addStretch(1)
-        s3_hdr.addWidget(self._line_count_badge)
-        s3.addLayout(s3_hdr)
-
-        self._lines_container = QVBoxLayout()
-        self._lines_container.setSpacing(6)
-        self._empty_lines_placeholder = QLabel("Populated lines (Line 1–Line 6) will appear here.")
-        self._empty_lines_placeholder.setObjectName("PageSubtitle")
-        self._lines_container.addWidget(self._empty_lines_placeholder)
-        s3.addLayout(self._lines_container)
-        left_layout.addWidget(step3_card)
-
-        # STEP 5 & 6: Quantity & Print Action
-        step5_card = QFrame()
-        step5_card.setObjectName("Card")
-        s5 = QVBoxLayout(step5_card)
-        s5.setContentsMargins(16, 14, 16, 14)
-        s5.setSpacing(12)
-
-        s5_title = QLabel("4. Print Quantity & Confirm")
-        s5_title.setObjectName("SectionTitle")
-        s5.addWidget(s5_title)
+        s3.addWidget(s3_title)
 
         qty_row = QHBoxLayout()
+        qty_row.setSpacing(12)
         qty_col = QVBoxLayout()
-        qty_col.setSpacing(4)
+        qty_col.setSpacing(3)
         lbl_qty = QLabel("NUMBER OF STICKERS")
         lbl_qty.setObjectName("FieldLabel")
         self._qty_spin = QSpinBox()
         self._qty_spin.setObjectName("QuantityInput")
         self._qty_spin.setRange(1, 10000)
         self._qty_spin.setValue(self._ctrl.settings.default_quantity)
-        self._qty_spin.setToolTip("Positive integer count of stickers to print.")
+        self._qty_spin.setMinimumWidth(115)
         qty_col.addWidget(lbl_qty)
         qty_col.addWidget(self._qty_spin)
         qty_row.addLayout(qty_col)
 
         self._print_btn = QPushButton("PRINT 1 STICKER")
         self._print_btn.setObjectName("PrimaryButton")
-        self._print_btn.setMinimumHeight(52)
+        self._print_btn.setMinimumHeight(54)
         self._print_btn.setEnabled(False)
         qty_row.addWidget(self._print_btn, stretch=1)
-        s5.addLayout(qty_row)
+        s3.addLayout(qty_row)
 
         self._print_feedback = QLabel("")
         self._print_feedback.setWordWrap(True)
         self._print_feedback.setVisible(False)
-        s5.addWidget(self._print_feedback)
+        s3.addWidget(self._print_feedback)
+        left_layout.addWidget(step3_card)
 
-        left_layout.addWidget(step5_card)
         left_layout.addStretch(1)
-
         left_scroll.setWidget(left_container)
         outer.addWidget(left_scroll)
 
-        # RIGHT COLUMN: Live Sticker Preview
+        # RIGHT COLUMN: Live 100 x 60 mm Monochrome 3-Zone Preview
         self._preview_widget = StickerPreviewWidget(
             preview_service=self._ctrl.preview_service,
             show_designer_controls=False,
+            default_show_guides=False,
         )
         outer.addWidget(self._preview_widget, stretch=1)
+        outer_root.addLayout(outer, stretch=1)
 
     def _bind_signals(self) -> None:
-        self._plan_input.returnPressed.connect(self.perform_lookup)
-        self._search_btn.clicked.connect(self.perform_lookup)
+        self._search_input.returnPressed.connect(self.perform_search)
+        self._search_btn.clicked.connect(self.perform_search)
         self._clear_btn.clicked.connect(self._on_clear)
+        self._browse_btn.clicked.connect(self._on_browse_catalog)
         self._qty_spin.valueChanged.connect(self._update_print_button_state)
         self._print_btn.clicked.connect(self._on_print_clicked)
 
         self._ctrl.product_updated.connect(self._refresh_product_ui)
         self._ctrl.layout_changed.connect(self._refresh_preview_only)
-        self._ctrl.colours_changed.connect(self._refresh_product_ui)
-        self._ctrl.settings_changed.connect(self._on_settings_changed)
+        self._ctrl.settings_changed.connect(self._refresh_preview_only)
 
-    def focus_plan_input(self) -> None:
-        self._plan_input.setFocus()
-        self._plan_input.selectAll()
+    def focus_search_input(self) -> None:
+        self._search_input.setFocus()
+        self._search_input.selectAll()
 
-    def load_plan_from_external(self, plan_no: str, quantity: Optional[int] = None) -> None:
-        self._plan_input.setText(plan_no)
+    def load_item_from_external(self, item_no: str, quantity: Optional[int] = None) -> None:
+        self._search_input.setText(item_no)
         if quantity is not None and quantity >= 1:
             self._qty_spin.setValue(quantity)
-        self.perform_lookup()
+        self.perform_search()
 
-    def _on_settings_changed(self) -> None:
-        self._refresh_source_banner()
-        self._refresh_preview_only()
-
-    def _refresh_source_banner(self) -> None:
-        self._source_badge.set_status(self._ctrl.data_source.source_name, "info")
-        p_cfg = self._ctrl.settings.printer
-        if p_cfg.printer_name:
-            self._printer_status_label.setText(f"Printer: {p_cfg.printer_name}")
-        elif p_cfg.simulate_if_no_printer:
-            self._printer_status_label.setText("Printer: Simulation Mode (No physical printer)")
-        else:
-            self._printer_status_label.setText("Printer: Not configured (open Printer Settings)")
+    def _on_browse_catalog(self) -> None:
+        dlg = ConnectedSheetDialog(self._ctrl, parent=self)
+        dlg.item_selected.connect(self.load_item_from_external)
+        dlg.exec()
 
     def _on_clear(self) -> None:
-        self._plan_input.clear()
+        self._search_input.clear()
         self._print_feedback.setVisible(False)
         self._ctrl.clear_current_product()
-        self.focus_plan_input()
+        self.focus_search_input()
 
-    def perform_lookup(self) -> None:
-        plan_no = self._plan_input.text().strip()
+    def perform_search(self) -> None:
+        query = self._search_input.text().strip()
         self._print_feedback.setVisible(False)
-        if not plan_no:
-            self._show_lookup_alert("Please enter a Plan No.", "warning")
+        if not query:
+            self._show_lookup_alert("Please enter an Item No. or Product Name.", "warning")
+            self._ctrl.clear_current_product()
+            return
+
+        if self._ctrl.excel_data_stale_or_failed:
+            self._show_lookup_alert(
+                "Product data is unavailable because the last Excel reload failed. Ask an administrator to reload Excel Data.",
+                "error",
+            )
             self._ctrl.clear_current_product()
             return
 
         try:
-            self._ctrl.lookup_plan(plan_no)
+            result = self._ctrl.search_product(query)
         except SmartLabelError as exc:
             self._ctrl.clear_current_product()
-            self._match_badge.set_status("LOOKUP ERROR", "error")
+            self._match_badge.set_status("Data Error", "error")
             self._show_lookup_alert(exc.user_message, "error")
+            return
         except Exception as exc:
             self._ctrl.clear_current_product()
-            self._match_badge.set_status("LOOKUP ERROR", "error")
-            self._show_lookup_alert(f"Unexpected error while looking up Plan No.: {exc}", "error")
+            self._match_badge.set_status("Data Error", "error")
+            self._show_lookup_alert(f"Could not search product: {exc}", "error")
+            return
+
+        # Multiple partial Product Name matches -> present clear selection dialog
+        if result.found and result.product is None and len(result.matches) > 1:
+            dlg = ProductSelectionDialog(query, result.matches, parent=self)
+            if dlg.exec() and dlg.selected_product is not None:
+                self._search_input.setText(dlg.selected_product.item_no)
+                self._ctrl.select_product(dlg.selected_product)
 
     def _show_lookup_alert(self, message: str, variant: str) -> None:
         styles = {
-            "error": ("#FEE2E2", "#991B1B", "#FCA5A5"),
-            "warning": ("#FEF3C7", "#92400E", "#FCD34D"),
-            "success": ("#DCFCE7", "#166534", "#86EFAC"),
+            "error": ("#FFDAD6", "#93000A", "#FCA5A5"),
+            "warning": ("#FEF3C7", "#78350F", "#FCD34D"),
+            "success": ("#DCFCE7", "#14532D", "#86EFAC"),
         }
         bg, fg, border = styles.get(variant, styles["warning"])
         self._lookup_alert.setText(message)
         self._lookup_alert.setStyleSheet(
             f"background-color: {bg}; color: {fg}; border: 1px solid {border}; "
-            "border-radius: 7px; padding: 8px 10px; font-size: 12px; font-weight: 600;"
+            "border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 600;"
         )
         self._lookup_alert.setVisible(True)
 
@@ -321,100 +342,121 @@ class DashboardView(QWidget):
     def _refresh_product_ui(self) -> None:
         lookup = self._ctrl.current_lookup
         product = self._ctrl.current_product
-        colour = self._ctrl.current_colour
         plan = self._ctrl.current_plan
+        bc_cfg = self._ctrl.settings.layout.barcode
 
         self._clear_lines_ui()
 
         if lookup is None:
-            self._match_badge.set_status("Awaiting Plan No.", "neutral")
+            self._match_badge.set_status("Ready", "neutral")
             self._lookup_alert.setVisible(False)
+            self._item_no_field.clear()
             self._product_name_field.clear()
-            self._sticker_code_field.clear()
-            self._colour_swatch.setStyleSheet(
-                "background-color: #E2E8F0; border: 1px solid #94A3B8; border-radius: 6px;"
-            )
-            self._colour_label.setText("Not loaded")
-            self._line_count_badge.set_status("0 lines populated", "neutral")
-            ph = QLabel("Populated lines (Line 1–Line 6) will appear here.")
+            self._barcode_no_field.clear()
+            self._barcode_status_badge.set_status("No Product", "neutral")
+            self._line_count_badge.set_status("0 of 6 lines", "neutral")
+            ph = QLabel("Line 1 (Header) and populated Lines 2–6 will appear here.")
             ph.setObjectName("PageSubtitle")
             self._lines_container.addWidget(ph)
             self._preview_widget.set_plan(None)
+            self._update_step_pills()
             self._update_print_button_state()
             return
 
         if not lookup.found or product is None:
-            self._match_badge.set_status("PRODUCT NOT FOUND", "error")
+            self._match_badge.set_status("Not Found", "error")
             self._show_lookup_alert(lookup.error_message or "PRODUCT NOT FOUND", "error")
+            self._item_no_field.clear()
             self._product_name_field.setText("PRODUCT NOT FOUND")
-            self._sticker_code_field.clear()
-            self._colour_swatch.setStyleSheet(
-                "background-color: #FEE2E2; border: 1px solid #FCA5A5; border-radius: 6px;"
-            )
-            self._colour_label.setText("No product matched")
-            self._line_count_badge.set_status("0 lines populated", "neutral")
+            self._barcode_no_field.clear()
+            self._barcode_status_badge.set_status("N/A", "neutral")
+            self._line_count_badge.set_status("0 of 6 lines", "neutral")
             ph = QLabel("No sticker lines available.")
             ph.setObjectName("PageSubtitle")
             self._lines_container.addWidget(ph)
             self._preview_widget.set_plan(None)
+            self._update_step_pills()
             self._update_print_button_state()
             return
 
-        # Matched product!
-        self._match_badge.set_status(f"MATCHED ({lookup.source_name})", "success")
+        # Matched product
+        self._match_badge.set_status("Product Found", "success")
+        self._item_no_field.setText(product.item_no)
         self._product_name_field.setText(product.product_name or "(MISSING PRODUCT NAME)")
-        self._sticker_code_field.setText(product.sticker_code or "—")
+        self._barcode_no_field.setText(product.barcode_no or "Not assigned")
 
-        if colour is not None:
-            self._colour_swatch.setStyleSheet(
-                f"background-color: {colour.hex_code}; border: 1px solid #64748B; border-radius: 6px;"
-            )
-            if colour.found:
-                self._colour_label.setText(f"{colour.colour_name} ({colour.hex_code})")
-                self._colour_label.setStyleSheet("font-weight: 700; color: #0F172A;")
-            else:
-                self._colour_label.setText(f"UNKNOWN CODE '{colour.sticker_code}'")
-                self._colour_label.setStyleSheet("font-weight: 700; color: #DC2626;")
+        if not bc_cfg.enabled:
+            self._barcode_status_badge.set_status("Disabled", "neutral")
+        elif product.barcode_status == "valid" and product.barcode_no:
+            self._barcode_status_badge.set_status("Barcode Ready", "success")
+        elif product.barcode_status == "duplicate":
+            self._barcode_status_badge.set_status("Duplicate", "warning")
+        elif product.barcode_status == "invalid":
+            self._barcode_status_badge.set_status("Invalid Format", "error")
+        else:
+            self._barcode_status_badge.set_status("Missing Barcode", "warning")
 
         warnings = list(lookup.warnings)
+        if plan and plan.warnings:
+            for w in plan.warnings:
+                if w not in warnings:
+                    warnings.append(w)
+
         if warnings:
             self._show_lookup_alert(" • ".join(warnings), "warning")
         else:
-            self._lookup_alert.setVisible(False)
+            self._show_lookup_alert("Product found. Please verify the sticker preview before printing.", "success")
 
         count = product.populated_count
         self._line_count_badge.set_status(
-            f"{count} of 6 lines populated",
+            f"{count} of 6 lines",
             "success" if count > 0 else "error",
         )
 
         if not product.populated_lines:
             empty_lbl = QLabel("All sticker lines (Line 1–Line 6) are empty.")
-            empty_lbl.setStyleSheet("color: #DC2626; font-weight: 600;")
+            empty_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600;")
             self._lines_container.addWidget(empty_lbl)
         else:
-            for idx, sline in enumerate(product.populated_lines):
+            for sline in product.populated_lines:
                 row_frame = QFrame()
                 row_frame.setObjectName("SubCard")
                 rl = QHBoxLayout(row_frame)
                 rl.setContentsMargins(10, 6, 10, 6)
                 rl.setSpacing(10)
 
-                tag_txt = f"Line {sline.line_number} • Header" if idx == 0 else f"Line {sline.line_number}"
-                tag = StatusBadge(tag_txt, "info" if idx == 0 else "neutral")
-                tag.setFixedWidth(105)
+                tag_txt = "Header (L1)" if sline.line_number == 1 else f"Line {sline.line_number}"
+                tag = StatusBadge(tag_txt, "info" if sline.line_number == 1 else "neutral")
+                tag.setFixedWidth(92)
                 val_lbl = QLabel(sline.text)
-                val_lbl.setStyleSheet("font-weight: 600; color: #0F172A; background: transparent;")
+                val_lbl.setStyleSheet("font-weight: 600; color: #1A1B23; background: transparent;")
                 val_lbl.setWordWrap(True)
                 rl.addWidget(tag)
                 rl.addWidget(val_lbl, stretch=1)
                 self._lines_container.addWidget(row_frame)
 
-        self._preview_widget.set_plan(plan)
+        self._preview_widget.set_plan(plan, barcode_config=bc_cfg)
+        self._update_step_pills()
         self._update_print_button_state()
 
     def _refresh_preview_only(self) -> None:
-        self._preview_widget.set_plan(self._ctrl.current_plan)
+        self._preview_widget.set_plan(
+            self._ctrl.current_plan,
+            barcode_config=self._ctrl.settings.layout.barcode,
+        )
+        self._update_print_button_state()
+
+    def _update_step_pills(self) -> None:
+        has_product = self._ctrl.current_product is not None
+        for idx, pill in enumerate(self._step_pills):
+            if not has_product:
+                pill.set_status(pill.text(), "info" if idx == 0 else "neutral")
+            elif idx in (0, 1):
+                pill.set_status(pill.text(), "success")
+            elif idx in (2, 3):
+                pill.set_status(pill.text(), "info")
+            else:
+                pill.set_status(pill.text(), "neutral")
 
     def _update_print_button_state(self) -> None:
         qty = self._qty_spin.value()
@@ -423,21 +465,28 @@ class DashboardView(QWidget):
 
         product = self._ctrl.current_product
         plan = self._ctrl.current_plan
+        bc_cfg = self._ctrl.settings.layout.barcode
+        blocked_by_missing_bc = (
+            bc_cfg.enabled
+            and bc_cfg.missing_policy == MissingBarcodePolicy.BLOCK_PRINT
+            and (product is None or product.barcode_status != "valid")
+        )
         can_print = (
             product is not None
             and plan is not None
             and bool(product.product_name.strip())
             and product.populated_count > 0
             and qty >= 1
+            and not self._ctrl.excel_data_stale_or_failed
+            and not blocked_by_missing_bc
         )
         self._print_btn.setEnabled(can_print)
 
     def _on_print_clicked(self) -> None:
         product = self._ctrl.current_product
         plan = self._ctrl.current_plan
-        colour = self._ctrl.current_colour
-        if product is None or plan is None or colour is None:
-            QMessageBox.warning(self, "Cannot Print", "Look up a valid product first.")
+        if product is None or plan is None:
+            QMessageBox.warning(self, "Cannot Print", "Search and verify a valid product first.")
             return
 
         qty = self._qty_spin.value()
@@ -445,12 +494,23 @@ class DashboardView(QWidget):
             QMessageBox.warning(self, "Invalid Quantity", "Enter a positive number of stickers.")
             return
 
-        if not colour.found:
+        bc_cfg = self._ctrl.settings.layout.barcode
+        printed_barcode = plan.barcode_zone.data if (plan.barcode_zone and plan.barcode_zone.active) else ""
+
+        if bc_cfg.enabled and not printed_barcode:
+            if bc_cfg.missing_policy == MissingBarcodePolicy.BLOCK_PRINT:
+                QMessageBox.warning(
+                    self,
+                    "Barcode Required",
+                    f"Item No. '{product.item_no}' has no valid barcode assigned in Barcode Master.\n"
+                    "Printing is blocked by administrator policy.",
+                )
+                return
             reply = QMessageBox.warning(
                 self,
-                "Unknown Sticker Code",
-                f"Sticker Code '{product.sticker_code}' is not mapped in Colour Master.\n\n"
-                "Do you still want to proceed with printing?",
+                "Missing Barcode Warning",
+                f"Item No. '{product.item_no}' has no valid Barcode No. assigned.\n\n"
+                "Do you want to print this sticker WITHOUT a barcode?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -460,10 +520,10 @@ class DashboardView(QWidget):
         if plan.has_overflow:
             reply = QMessageBox.warning(
                 self,
-                "Text Overflow Warning",
-                "Some sticker text overflows the 100 × 60 mm bounds:\n\n"
+                "Layout Warning",
+                "Some content exceeds safe 100 × 60 mm bounds:\n\n"
                 + "\n".join(f"• {m}" for m in plan.overflow_messages)
-                + "\n\nOpen Sticker Designer to adjust formatting, or print anyway?",
+                + "\n\nAsk an administrator to adjust Sticker Designer, or proceed anyway?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -476,31 +536,26 @@ class DashboardView(QWidget):
         except SmartLabelError as exc:
             self._record_history(
                 product=product,
+                barcode_no=printed_barcode,
                 qty=qty,
                 status=PrintStatus.FAILED,
                 printer_name=p_cfg.printer_name or "(Unconfigured)",
                 error_details=exc.user_message,
             )
-            QMessageBox.critical(self, "Printer Validation Failed", exc.user_message)
+            QMessageBox.critical(self, "Printer Unavailable", exc.user_message)
             return
 
         printer_label = p_cfg.printer_name or "Simulated TSC Printer"
-        mode_note = (
-            "Pre-coloured label stock (thermal prints text only)"
-            if p_cfg.monochrome_mode == MonochromePrintMode.PREPRINTED_HEADER
-            else "White thermal stock (Zone A printed as black banner)"
-        )
-
         if p_cfg.confirm_before_print:
+            bc_line = f"Barcode No.: {printed_barcode}\n" if printed_barcode else "Barcode No.: None\n"
             confirm = QMessageBox.question(
                 self,
-                "Confirm Sticker Print Job",
-                f"Plan No.: {product.plan_no}\n"
+                "Confirm Sticker Print",
+                f"Item No.: {product.item_no}\n"
                 f"Product: {product.product_name}\n"
-                f"Sticker Code: {product.sticker_code} ({colour.colour_name})\n"
+                f"{bc_line}"
                 f"Quantity: {qty} sticker(s)\n"
-                f"Printer: {printer_label}\n"
-                f"Stock Mode: {mode_note}\n\n"
+                f"Printer: {printer_label}\n\n"
                 "Proceed to print?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes,
@@ -508,6 +563,7 @@ class DashboardView(QWidget):
             if confirm != QMessageBox.StandardButton.Yes:
                 self._record_history(
                     product=product,
+                    barcode_no=printed_barcode,
                     qty=qty,
                     status=PrintStatus.CANCELLED,
                     printer_name=printer_label,
@@ -519,17 +575,19 @@ class DashboardView(QWidget):
             result = self._ctrl.printer_manager.print_sticker(plan=plan, quantity=qty, config=p_cfg)
             self._record_history(
                 product=product,
+                barcode_no=printed_barcode,
                 qty=qty,
                 status=PrintStatus.SUCCESS,
                 printer_name=result.printer_name,
                 backend_used=result.backend_used,
             )
             self._show_print_feedback(result.message, success=True)
-            if self._ctrl.settings.clear_plan_after_print:
+            if self._ctrl.settings.clear_search_after_print:
                 self._on_clear()
         except SmartLabelError as exc:
             self._record_history(
                 product=product,
+                barcode_no=printed_barcode,
                 qty=qty,
                 status=PrintStatus.FAILED,
                 printer_name=printer_label,
@@ -540,6 +598,7 @@ class DashboardView(QWidget):
         except Exception as exc:
             self._record_history(
                 product=product,
+                barcode_no=printed_barcode,
                 qty=qty,
                 status=PrintStatus.FAILED,
                 printer_name=printer_label,
@@ -551,6 +610,7 @@ class DashboardView(QWidget):
     def _record_history(
         self,
         product: object,
+        barcode_no: str,
         qty: int,
         status: PrintStatus,
         printer_name: str,
@@ -558,13 +618,13 @@ class DashboardView(QWidget):
         backend_used: Optional[str] = None,
     ) -> None:
         entry = PrintHistoryEntry(
-            plan_no=product.plan_no,  # type: ignore[attr-defined]
+            item_no=product.item_no,  # type: ignore[attr-defined]
             product_name=product.product_name,  # type: ignore[attr-defined]
-            sticker_code=product.sticker_code,  # type: ignore[attr-defined]
+            barcode_no=barcode_no,
             quantity=qty,
             printed_at=datetime.now(),
             printer_name=printer_name,
-            data_source=self._ctrl.data_source.source_name,
+            data_source="Excel",
             status=status,
             error_details=error_details,
             backend_used=backend_used,
@@ -575,13 +635,13 @@ class DashboardView(QWidget):
     def _show_print_feedback(self, message: str, success: bool) -> None:
         if success:
             self._print_feedback.setStyleSheet(
-                "background-color: #DCFCE7; color: #166534; border: 1px solid #86EFAC; "
-                "border-radius: 7px; padding: 8px 10px; font-weight: 600;"
+                "background-color: #DCFCE7; color: #14532D; border: 1px solid #86EFAC; "
+                "border-radius: 8px; padding: 8px 10px; font-weight: 600;"
             )
         else:
             self._print_feedback.setStyleSheet(
-                "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; "
-                "border-radius: 7px; padding: 8px 10px; font-weight: 600;"
+                "background-color: #FFDAD6; color: #93000A; border: 1px solid #FCA5A5; "
+                "border-radius: 8px; padding: 8px 10px; font-weight: 600;"
             )
         self._print_feedback.setText(message)
         self._print_feedback.setVisible(True)
