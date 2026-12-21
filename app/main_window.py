@@ -45,7 +45,7 @@ class SmartLabelMainWindow(QMainWindow):
         # (key, title, icon, subtitle, admin_only, group)
         ("dashboard", "Print Stickers", "print", "Enter Item No. or Product Name, verify the sticker preview, and print.", False, "OPERATOR"),
         ("history", "Print History", "history", "Review completed, failed, and cancelled print jobs.", False, "OPERATOR"),
-        ("data_source", "Excel & Data", "excel", "Manage Product Master & Barcode Master workbook and validation.", True, "ADMINISTRATION"),
+        ("data_source", "Excel & Data", "excel", "Manage the product worksheet, barcode column, and validation.", True, "ADMINISTRATION"),
         ("designer", "Sticker Designer", "designer", "Adjust Zone 1 Header, Zone 2 Body, and Zone 3 Barcode layout.", True, "ADMINISTRATION"),
         ("barcode", "Barcode Settings", "barcode", "Configure barcode symbology, rotation, quiet zone, and scan validation.", True, "ADMINISTRATION"),
         ("printer", "Printer Settings", "printer", "Select thermal label printer, adjust print quality, and run test prints.", True, "ADMINISTRATION"),

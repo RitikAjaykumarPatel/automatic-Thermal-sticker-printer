@@ -122,6 +122,7 @@ class LayoutConfig(BaseModel):
     max_width_scale: float = Field(default=1.15, ge=0.8, le=1.6)
 
     # General & manual override controls
+    use_excel_formatting: bool = True
     preview_scale: float = Field(default=1.0, ge=0.5, le=2.5)
     is_locked: bool = False
     manual_override_active: bool = False
@@ -177,6 +178,8 @@ class RenderedLineLayout(BaseModel):
     alignment: TextAlignment
     text_color_hex: str = "#000000"
     bold: bool = True
+    italic: bool = False
+    underline: bool = False
     overflows: bool = False
     overflow_reason: Optional[str] = None
 

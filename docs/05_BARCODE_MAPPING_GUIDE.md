@@ -1,14 +1,12 @@
-# SmartLabel v2.0.0 — Barcode Mapping Guide
+# SmartLabel — Barcode Column Guide
 
 ## Core Principle
 - **`Item No.`** is the internal product identifier.
 - **`Barcode No.`** is the actual barcode number purchased/assigned by the company.
 - **They are never interchangeable.** SmartLabel never generates a barcode from `Item No.`.
 
-## Lookup Relationship
-```
-Product Master.Item No.  →  Barcode Master.Item No.  →  Barcode Master.Barcode No.
-```
+## One-row product and barcode data
+Enter the assigned `Barcode No.` in the same row as its `Item No.`, `Product Name`, and sticker lines. Place/map the barcode column after the sticker-line columns (after `Line 6` in the default layout). SmartLabel reads the whole record from that row, so the item and product name do not need to be entered again on another worksheet.
 
 ## Supported Symbologies
 | Format | Rules |
@@ -21,7 +19,7 @@ Product Master.Item No.  →  Barcode Master.Item No.  →  Barcode Master.Barco
 ## Missing Barcode Policy
 Administrators choose in **Barcode Settings**:
 1. **Warn operator & print without barcode** (default) — shows warning dialog; collapses Zone 3 so Zone 2 uses full width.
-2. **Block printing when barcode is missing or invalid** — disables the Print button until `Barcode Master` is corrected and reloaded.
+2. **Block printing when barcode is missing or invalid** — disables the Print button until the product's `Barcode No.` is corrected and Excel data is reloaded.
 
 ## Physical Scanability Guidelines (203 DPI)
 - Minimum safe module width: `0.25 mm` (~2 dots on TSC TTP-244 Pro).

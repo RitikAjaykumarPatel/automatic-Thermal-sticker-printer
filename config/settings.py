@@ -115,11 +115,10 @@ class SettingsManager:
         payload = settings.model_dump_json()
         self._db.set_setting(self.SETTINGS_KEY, payload)
 
-    def update_last_excel(self, workbook_path: str, product_sheet: str, barcode_sheet: str) -> AppSettings:
-        """Convenience helper to remember last selected Excel workbook and sheets."""
+    def update_last_excel(self, workbook_path: str, product_sheet: str) -> AppSettings:
+        """Convenience helper to remember the last selected Excel workbook and worksheet."""
         settings = self.load()
         settings.excel.workbook_path = workbook_path
         settings.excel.product_sheet_name = product_sheet
-        settings.excel.barcode_sheet_name = barcode_sheet
         self.save(settings)
         return settings

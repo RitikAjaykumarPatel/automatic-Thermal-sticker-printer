@@ -22,9 +22,8 @@ MIN_SAFE_MODULE_WIDTH_MM = 0.25  # ~2 dots at 203 DPI
 MIN_SAFE_QUIET_ZONE_MM = 1.5
 MIN_SAFE_BARCODE_HEIGHT_MM = 8.0
 
-# Default two-worksheet Excel structure
+# Default single-worksheet Excel structure
 DEFAULT_PRODUCT_SHEET = "Product Master"
-DEFAULT_BARCODE_SHEET = "Barcode Master"
 
 PRODUCT_LOGICAL_FIELDS = (
     "item_no",
@@ -49,19 +48,6 @@ DEFAULT_PRODUCT_HEADERS = {
     "line_6": "Line 6",
     "barcode_no": "Barcode No.",
 }
-
-BARCODE_LOGICAL_FIELDS = (
-    "item_no",
-    "product_name",
-    "barcode_no",
-)
-
-DEFAULT_BARCODE_HEADERS = {
-    "item_no": "Item No.",
-    "product_name": "Product Name",
-    "barcode_no": "Barcode No.",
-}
-
 
 def get_project_root() -> Path:
     """Return the root directory of the application (supports PyInstaller frozen builds)."""

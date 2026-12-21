@@ -17,10 +17,12 @@ class StickerLine(BaseModel):
     line_number: int = Field(..., ge=1, le=6)
     text: str = Field(..., min_length=1)
     alignment: Optional[TextAlignment] = None
+    italic: bool = False
+    underline: bool = False
 
 
 class ProductRecord(BaseModel):
-    """Normalized product record retrieved from Product Master + Barcode Master."""
+    """Normalized product record retrieved from a product worksheet."""
 
     item_no: str = Field(..., min_length=1)
     product_name: str = Field(default="")
@@ -100,7 +102,7 @@ class ValidationIssue(BaseModel):
 
 
 class ExcelValidationReport(BaseModel):
-    """Administrator-facing validation summary for Product Master + Barcode Master."""
+    """Administrator-facing validation summary for a product worksheet."""
 
     ok: bool
     workbook_name: str = ""

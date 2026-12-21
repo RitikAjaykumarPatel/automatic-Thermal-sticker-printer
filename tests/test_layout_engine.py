@@ -228,3 +228,106 @@ def test_excel_cell_alignment_per_line_in_auto_fit(tmp_path: Path) -> None:
 
     # Verify x positions reflect left vs right vs center
     assert by_line[2].text_x_mm < by_line[4].text_x_mm < by_line[3].text_x_mm
+
+
+def test_excel_italic_underline_and_alignment_option(tmp_path: Path) -> None:
+    import openpyxl
+    from openpyxl.styles import Alignment, Font
+
+    from data_sources.excel_source import ExcelDataSource
+    from models.layout import TextAlignment
+    from models.settings import ExcelConfig
+    from services.preview_service import PreviewService
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Product Master"
+    ws.append(["Item No.", "Product Name", "Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6"])
+    ws.append(["01002", "Styled Item", "HEADER", "ITALIC LINE", "UNDERLINED LINE", "BOTH STYLES", "PLAIN LINE", ""])
+
+    ws["C2"].font = Font(italic=True, underline="single")
+    ws["C2"].alignment = Alignment(horizontal="left")
+    ws["D2"].font = Font(italic=True)
+    ws.column_dimensions["E"].font = Font(underline="single")
+    ws["E2"].alignment = Alignment(horizontal="right")
+    ws["F2"].font = Font(italic=True, underline="double")
+    ws["F2"].alignment = Alignment(horizontal="justify")
+    ws["G2"].font = Font(italic=False, underline="none")
+
+    wb_path = tmp_path / "styled.xlsx"
+    wb.save(wb_path)
+
+    src = ExcelDataSource(ExcelConfig(workbook_path=str(wb_path)))
+    report = src.reload_and_validate()
+    assert report.ok
+    res = src.search("01002")
+    assert res.found and res.product is not None
+
+    # 1) With use_excel_formatting=True (default): styles & alignment from Excel are preserved
+    cfg_on = LayoutConfig(
+        use_excel_formatting=True,
+        header_alignment=TextAlignment.CENTER,
+        body_alignment=TextAlignment.CENTER,
+    )
+    plan_on = LayoutService().compute_layout(res.product, cfg_on)
+    by_line_on = {line.source_line_number: line for line in plan_on.lines}
+
+    assert by_line_on[1].italic is True
+    assert by_line_on[1].underline is True
+    assert by_line_on[1].alignment == TextAlignment.LEFT
+
+    assert by_line_on[2].italic is True
+    assert by_line_on[2].underline is False
+
+    assert by_line_on[3].italic is False
+    assert by_line_on[3].underline is True
+    assert by_line_on[3].alignment == TextAlignment.RIGHT
+
+    assert by_line_on[4].italic is True
+    assert by_line_on[4].underline is True
+    assert by_line_on[4].alignment == TextAlignment.JUSTIFY
+
+    assert by_line_on[5].italic is False
+    assert by_line_on[5].underline is False
+    assert by_line_on[5].alignment == TextAlignment.CENTER
+
+    # Render both with and without underline on a single line and verify underline adds dark pixels
+    ul_plan = LayoutService().compute_layout(
+        res.product.model_copy(
+            update={
+                "populated_lines": [res.product.populated_lines[2]]  # UNDERLINED LINE only
+            }
+        ),
+        cfg_on,
+    )
+    plain_plan = LayoutService().compute_layout(
+        res.product.model_copy(
+            update={
+                "populated_lines": [
+                    res.product.populated_lines[2].model_copy(update={"underline": False})
+                ]
+            }
+        ),
+        cfg_on,
+    )
+    preview = PreviewService()
+    img_ul = preview.render_sticker_image(ul_plan, px_per_mm=8.0, for_thermal_print=True)
+    img_plain = preview.render_sticker_image(plain_plan, px_per_mm=8.0, for_thermal_print=True)
+    dark_ul = sum(1 for px in img_ul.getdata() if px < 128)
+    dark_plain = sum(1 for px in img_plain.getdata() if px < 128)
+    assert dark_ul > dark_plain
+
+    # 2) With use_excel_formatting=False: Excel italic, underline, and alignment are ignored
+    cfg_off = LayoutConfig(
+        use_excel_formatting=False,
+        header_alignment=TextAlignment.CENTER,
+        body_alignment=TextAlignment.LEFT,
+    )
+    plan_off = LayoutService().compute_layout(res.product, cfg_off)
+    for line in plan_off.lines:
+        assert line.italic is False
+        assert line.underline is False
+    by_line_off = {line.source_line_number: line for line in plan_off.lines}
+    assert by_line_off[1].alignment == TextAlignment.CENTER
+    assert by_line_off[3].alignment == TextAlignment.LEFT
+    assert by_line_off[4].alignment == TextAlignment.LEFT

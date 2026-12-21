@@ -47,7 +47,7 @@ flowchart TD
     TSC --> PREV
     WIN --> PREV
 
-    WB[("Excel Workbook (.xlsx/.xlsm)\nProduct Master + Barcode Master")]
+    WB[("Excel Workbook (.xlsx/.xlsm)\nProduct worksheet: item + lines + barcode")]
     HW["TSC TTP-244 Pro\n(100 × 60 mm Thermal)"]
 
     EXCEL -. "Read-only" .-> WB

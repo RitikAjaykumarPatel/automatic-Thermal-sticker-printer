@@ -576,7 +576,7 @@ class DashboardView(QWidget):
                 QMessageBox.warning(
                     self,
                     "Barcode Required",
-                    f"Item No. '{product.item_no}' has no valid barcode assigned in Barcode Master.\n"
+                    f"Item No. '{product.item_no}' has no valid Barcode No. in the product worksheet.\n"
                     "Printing is blocked by administrator policy.",
                 )
                 return

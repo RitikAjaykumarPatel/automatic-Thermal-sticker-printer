@@ -8,7 +8,7 @@ Strict one-way dependency flow:
 - `config/constants.py` — Physical dimensions (100 × 60 mm), default sheet/column names, safe barcode limits, app version `2.0.0`.
 - `models/` — Pydantic domain shapes only (no Qt, I/O, or business logic): `product.py`, `layout.py`, `printer.py`, `print_job.py`, `settings.py`, `auth.py`, `exceptions.py`.
 - `database/sqlite_db.py` — SQLite WAL persistence in `%LOCALAPPDATA%\SmartLabel\smartlabel.db` (`app_settings`, `admin_auth`, `audit_log`, `print_history` with non-destructive v1→v2 `ALTER TABLE` migration).
-- `data_sources/excel_source.py` — Win32 shared-handle snapshot reader loading both `data_only=True` and `data_only=False` from a single memory buffer. Performs authoritative `Barcode Master` lookup, preserves Excel formulas untouched, and generates `ExcelValidationReport`.
+- `data_sources/excel_source.py` — Win32 shared-handle snapshot reader loading both `data_only=True` and `data_only=False` from a single memory buffer. Reads the assigned `Barcode No.` from the same product row and generates `ExcelValidationReport`.
 - `services/auth_service.py` — Argon2id (`time_cost=3, memory_cost=65536, parallelism=2`) password hashing, first-time setup, password change, inactivity auto-lock, `require_admin()` logic enforcement.
 - `services/audit_service.py` — Secret-redacted SQLite audit logging.
 - `services/barcode_service.py` — Format/checksum validation (Code 128, Code 39, EAN-13, QR), safe-fit assessment against 203 DPI dot density, and pixel-aligned monochrome image rendering with exact 0°/90°CCW/180°/90°CW rotation.

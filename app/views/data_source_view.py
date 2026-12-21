@@ -1,4 +1,4 @@
-"""Administrator Excel & Data Management view (two-sheet validation report)."""
+"""Administrator Excel & Data Management view for a single product worksheet."""
 
 from __future__ import annotations
 
@@ -28,9 +28,6 @@ from PySide6.QtWidgets import (
 from app.state import SmartLabelController
 from app.widgets.status_badge import StatusBadge
 from config.constants import (
-    BARCODE_LOGICAL_FIELDS,
-    DEFAULT_BARCODE_HEADERS,
-    DEFAULT_BARCODE_SHEET,
     DEFAULT_PRODUCT_HEADERS,
     DEFAULT_PRODUCT_SHEET,
     PRODUCT_LOGICAL_FIELDS,
@@ -41,13 +38,12 @@ from models.product import ExcelValidationReport, ValidationSeverity
 
 
 class DataSourceView(QWidget):
-    """External Excel editing workflow + Product Master & Barcode Master validation."""
+    """External Excel editing workflow and single-sheet product/barcode validation."""
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._ctrl = controller
         self._prod_col_inputs: dict[str, QLineEdit] = {}
-        self._bc_col_inputs: dict[str, QLineEdit] = {}
         self._build_ui()
         self._load_from_settings()
         if self._ctrl.last_validation_report is not None:
@@ -95,9 +91,9 @@ class DataSourceView(QWidget):
         sg.setVerticalSpacing(4)
 
         sg.addWidget(self._field_lbl("WORKBOOK FILE"), 0, 0)
-        sg.addWidget(self._field_lbl("PRODUCT / BARCODE SHEETS"), 0, 1)
+        sg.addWidget(self._field_lbl("PRODUCT SHEET"), 0, 1)
         sg.addWidget(self._field_lbl("LAST SUCCESSFUL RELOAD"), 0, 2)
-        sg.addWidget(self._field_lbl("BARCODE MATCHING"), 0, 3)
+        sg.addWidget(self._field_lbl("BARCODES ASSIGNED"), 0, 3)
 
         self._lbl_wb_name = QLabel("None selected")
         self._lbl_wb_name.setObjectName("MonoValue")
@@ -152,15 +148,10 @@ class DataSourceView(QWidget):
         self._prod_sheet_combo = QComboBox()
         self._prod_sheet_combo.setMinimumWidth(175)
         self._prod_sheet_combo.setEditable(True)
-        self._bc_sheet_combo = QComboBox()
-        self._bc_sheet_combo.setMinimumWidth(175)
-        self._bc_sheet_combo.setEditable(True)
         path_row.addWidget(self._field_lbl("PATH:"))
         path_row.addWidget(self._wb_path_input, stretch=1)
         path_row.addWidget(self._field_lbl("PRODUCT SHEET:"))
         path_row.addWidget(self._prod_sheet_combo)
-        path_row.addWidget(self._field_lbl("BARCODE SHEET:"))
-        path_row.addWidget(self._bc_sheet_combo)
         mc.addLayout(path_row)
 
         opts_row = QHBoxLayout()
@@ -190,20 +181,12 @@ class DataSourceView(QWidget):
             pm_grid.addWidget(inp, r, c + 1)
         mc.addLayout(pm_grid)
 
-        # Barcode Master columns
-        mc.addWidget(self._field_lbl("BARCODE MASTER COLUMNS (AUTHORITATIVE SOURCE)"))
-        bc_grid = QGridLayout()
-        bc_grid.setHorizontalSpacing(10)
-        bc_grid.setVerticalSpacing(10)
-        for idx, field in enumerate(BARCODE_LOGICAL_FIELDS):
-            lbl = QLabel(f"{DEFAULT_BARCODE_HEADERS[field]}:")
-            lbl.setObjectName("FieldLabel")
-            inp = QLineEdit()
-            inp.setPlaceholderText(DEFAULT_BARCODE_HEADERS[field])
-            self._bc_col_inputs[field] = inp
-            bc_grid.addWidget(lbl, 0, idx * 2)
-            bc_grid.addWidget(inp, 0, idx * 2 + 1)
-        mc.addLayout(bc_grid)
+        barcode_hint = QLabel(
+            "Map Barcode No. above in the same row, after Line 6. No separate barcode worksheet is needed."
+        )
+        barcode_hint.setObjectName("PageSubtitle")
+        barcode_hint.setWordWrap(True)
+        mc.addWidget(barcode_hint)
         root.addWidget(map_card)
 
         # Validation Report card
@@ -263,15 +246,12 @@ class DataSourceView(QWidget):
         self._lbl_reload_time.setText(ex.last_successful_reload or "Never")
         self._has_header_chk.setChecked(ex.has_header_row)
         self._unique_bc_chk.setChecked(ex.enforce_unique_barcodes)
-        self._populate_sheets(ex.workbook_path, ex.product_sheet_name, ex.barcode_sheet_name)
+        self._populate_sheets(ex.workbook_path, ex.product_sheet_name)
         for field, inp in self._prod_col_inputs.items():
             inp.setText(ex.product_column_mapping.get(field, DEFAULT_PRODUCT_HEADERS[field]))
-        for field, inp in self._bc_col_inputs.items():
-            inp.setText(ex.barcode_column_mapping.get(field, DEFAULT_BARCODE_HEADERS[field]))
 
-    def _populate_sheets(self, wb_path: str, prod_pref: str, bc_pref: str) -> None:
+    def _populate_sheets(self, wb_path: str, prod_pref: str) -> None:
         self._prod_sheet_combo.clear()
-        self._bc_sheet_combo.clear()
         sheets: list[str] = []
         if wb_path and Path(wb_path).is_file():
             try:
@@ -281,16 +261,11 @@ class DataSourceView(QWidget):
                 pass
         if sheets:
             self._prod_sheet_combo.addItems(sheets)
-            self._bc_sheet_combo.addItems(sheets)
             self._prod_sheet_combo.setCurrentText(
                 prod_pref if prod_pref in sheets else (DEFAULT_PRODUCT_SHEET if DEFAULT_PRODUCT_SHEET in sheets else sheets[0])
             )
-            self._bc_sheet_combo.setCurrentText(
-                bc_pref if bc_pref in sheets else (DEFAULT_BARCODE_SHEET if DEFAULT_BARCODE_SHEET in sheets else "")
-            )
         else:
             self._prod_sheet_combo.setCurrentText(prod_pref or DEFAULT_PRODUCT_SHEET)
-            self._bc_sheet_combo.setCurrentText(bc_pref or DEFAULT_BARCODE_SHEET)
 
     def _browse_workbook(self) -> None:
         start_dir = str(Path(self._wb_path_input.text()).parent) if self._wb_path_input.text() else ""
@@ -304,30 +279,22 @@ class DataSourceView(QWidget):
             return
         self._wb_path_input.setText(file_path)
         self._lbl_wb_name.setText(Path(file_path).name)
-        self._populate_sheets(file_path, DEFAULT_PRODUCT_SHEET, DEFAULT_BARCODE_SHEET)
+        self._populate_sheets(file_path, DEFAULT_PRODUCT_SHEET)
 
     def _reset_defaults(self) -> None:
         self._prod_sheet_combo.setCurrentText(DEFAULT_PRODUCT_SHEET)
-        self._bc_sheet_combo.setCurrentText(DEFAULT_BARCODE_SHEET)
         for field, inp in self._prod_col_inputs.items():
             inp.setText(DEFAULT_PRODUCT_HEADERS[field])
-        for field, inp in self._bc_col_inputs.items():
-            inp.setText(DEFAULT_BARCODE_HEADERS[field])
 
     def _collect_settings(self):
         s = self._ctrl.settings.model_copy(deep=True)
         s.excel.workbook_path = self._wb_path_input.text().strip()
         s.excel.product_sheet_name = self._prod_sheet_combo.currentText().strip() or DEFAULT_PRODUCT_SHEET
-        s.excel.barcode_sheet_name = self._bc_sheet_combo.currentText().strip() or DEFAULT_BARCODE_SHEET
         s.excel.has_header_row = self._has_header_chk.isChecked()
         s.excel.enforce_unique_barcodes = self._unique_bc_chk.isChecked()
         s.excel.product_column_mapping = {
             f: (inp.text().strip() or DEFAULT_PRODUCT_HEADERS[f])
             for f, inp in self._prod_col_inputs.items()
-        }
-        s.excel.barcode_column_mapping = {
-            f: (inp.text().strip() or DEFAULT_BARCODE_HEADERS[f])
-            for f, inp in self._bc_col_inputs.items()
         }
         return s
 
@@ -360,8 +327,7 @@ class DataSourceView(QWidget):
 
     def _render_report(self, report: ExcelValidationReport) -> None:
         self._lbl_wb_name.setText(report.workbook_name or "None")
-        bc_tag = report.barcode_sheet if report.barcode_sheet_found else f"{report.barcode_sheet} (Missing)"
-        self._lbl_sheets.setText(f"{report.product_sheet} / {bc_tag}")
+        self._lbl_sheets.setText(report.product_sheet)
         self._lbl_match_stats.setText(f"{report.matched_barcode_count} / {report.product_count} matched")
 
         if not report.ok:

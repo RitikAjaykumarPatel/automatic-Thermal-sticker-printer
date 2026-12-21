@@ -24,27 +24,39 @@ from models.product import ProductRecord, StickerLine
 # High-resolution measurement grid (12 px/mm ~= 304.8 DPI) for sub-0.1 mm accuracy
 MEASURE_PX_PER_MM = 12.0
 
-_FONT_FILE_CANDIDATES: dict[tuple[str, bool], list[str]] = {
-    ("arial", False): ["arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf"],
-    ("arial", True): ["arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"],
-    ("calibri", False): ["calibri.ttf", "arial.ttf"],
-    ("calibri", True): ["calibrib.ttf", "arialbd.ttf"],
-    ("segoe ui", False): ["segoeui.ttf", "arial.ttf"],
-    ("segoe ui", True): ["segoeuib.ttf", "arialbd.ttf"],
-    ("tahoma", False): ["tahoma.ttf", "arial.ttf"],
-    ("tahoma", True): ["tahomabd.ttf", "arialbd.ttf"],
-    ("consolas", False): ["consola.ttf", "cour.ttf"],
-    ("consolas", True): ["consolab.ttf", "courbd.ttf"],
-    ("verdana", False): ["verdana.ttf", "arial.ttf"],
-    ("verdana", True): ["verdanab.ttf", "arialbd.ttf"],
+_FONT_FILE_CANDIDATES: dict[tuple[str, bool, bool], list[str]] = {
+    ("arial", False, False): ["arial.ttf", "LiberationSans-Regular.ttf", "DejaVuSans.ttf"],
+    ("arial", True, False): ["arialbd.ttf", "LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf"],
+    ("arial", False, True): ["ariali.ttf", "LiberationSans-Italic.ttf", "DejaVuSans-Oblique.ttf"],
+    ("arial", True, True): ["arialbi.ttf", "LiberationSans-BoldItalic.ttf", "DejaVuSans-BoldOblique.ttf"],
+    ("calibri", False, False): ["calibri.ttf", "arial.ttf"],
+    ("calibri", True, False): ["calibrib.ttf", "arialbd.ttf"],
+    ("calibri", False, True): ["calibrii.ttf", "ariali.ttf"],
+    ("calibri", True, True): ["calibriz.ttf", "arialbi.ttf"],
+    ("segoe ui", False, False): ["segoeui.ttf", "arial.ttf"],
+    ("segoe ui", True, False): ["segoeuib.ttf", "arialbd.ttf"],
+    ("segoe ui", False, True): ["segoeuii.ttf", "ariali.ttf"],
+    ("segoe ui", True, True): ["segoeuiz.ttf", "arialbi.ttf"],
+    ("tahoma", False, False): ["tahoma.ttf", "arial.ttf"],
+    ("tahoma", True, False): ["tahomabd.ttf", "arialbd.ttf"],
+    ("tahoma", False, True): ["ariali.ttf", "tahoma.ttf"],
+    ("tahoma", True, True): ["arialbi.ttf", "tahomabd.ttf"],
+    ("consolas", False, False): ["consola.ttf", "cour.ttf"],
+    ("consolas", True, False): ["consolab.ttf", "courbd.ttf"],
+    ("consolas", False, True): ["consolai.ttf", "couri.ttf"],
+    ("consolas", True, True): ["consolaz.ttf", "courbi.ttf"],
+    ("verdana", False, False): ["verdana.ttf", "arial.ttf"],
+    ("verdana", True, False): ["verdanab.ttf", "arialbd.ttf"],
+    ("verdana", False, True): ["verdanai.ttf", "ariali.ttf"],
+    ("verdana", True, True): ["verdanaz.ttf", "arialbi.ttf"],
 }
 
 
-@lru_cache(maxsize=32)
-def resolve_font_path(font_family: str, bold: bool) -> Optional[str]:
+@lru_cache(maxsize=64)
+def resolve_font_path(font_family: str, bold: bool, italic: bool = False) -> Optional[str]:
     """Locate a TrueType font file on Windows or standard font directories."""
-    key = (font_family.strip().lower(), bold)
-    candidates = _FONT_FILE_CANDIDATES.get(key) or _FONT_FILE_CANDIDATES[("arial", bold)]
+    key = (font_family.strip().lower(), bold, italic)
+    candidates = _FONT_FILE_CANDIDATES.get(key) or _FONT_FILE_CANDIDATES[("arial", bold, italic)]
 
     search_dirs: list[Path] = []
     if os.name == "nt":
@@ -73,10 +85,11 @@ def load_pil_font(
     font_family: str,
     bold: bool,
     size_px: int,
+    italic: bool = False,
 ) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     """Load cached PIL TrueType font at exact pixel size."""
     clamped = max(6, size_px)
-    path = resolve_font_path(font_family, bold)
+    path = resolve_font_path(font_family, bold, italic=italic)
     if path:
         try:
             return ImageFont.truetype(path, size=clamped)
@@ -95,13 +108,14 @@ def measure_text_mm(
     font_height_mm: float,
     width_scale: float = 1.0,
     char_spacing_mm: float = 0.0,
+    italic: bool = False,
 ) -> tuple[float, float, float]:
     """Return (width_mm, glyph_height_mm, line_advance_mm) using Pillow metrics."""
     if not text:
         return 0.0, font_height_mm * 0.72, font_height_mm
 
     size_px = max(6, round(font_height_mm * MEASURE_PX_PER_MM))
-    font = load_pil_font(font_family, bold, size_px)
+    font = load_pil_font(font_family, bold, size_px, italic=italic)
 
     if abs(char_spacing_mm) < 1e-4:
         bbox = font.getbbox(text)
@@ -291,6 +305,8 @@ class LayoutService:
         avail_w = max(4.0, header_w - 2.0 * config.header_margin_x_mm)
         avail_h = max(3.0, header_h - 2.0 * config.header_margin_y_mm)
         offset = config.line_offsets.get(0, LineOffset(slot_index=0))
+        eff_italic = bool(config.use_excel_formatting and line.italic)
+        eff_underline = bool(config.use_excel_formatting and line.underline)
 
         use_manual = (config.manual_override_active or not config.header_auto_fit) and (
             offset.font_height_mm is not None or config.manual_header_font_mm is not None
@@ -305,6 +321,7 @@ class LayoutService:
                 font_h,
                 width_scale=width_scale,
                 char_spacing_mm=config.char_spacing_mm,
+                italic=eff_italic,
             )
         else:
             font_h, width_scale, w_mm, g_h_mm = self._fit_single_line(
@@ -318,6 +335,7 @@ class LayoutService:
                 min_w_scale=config.min_width_scale,
                 max_w_scale=config.max_width_scale,
                 char_spacing_mm=config.char_spacing_mm,
+                italic=eff_italic,
             )
             if offset.font_height_mm is not None:
                 font_h = offset.font_height_mm
@@ -331,6 +349,7 @@ class LayoutService:
                     font_h,
                     width_scale=width_scale,
                     char_spacing_mm=config.char_spacing_mm,
+                    italic=eff_italic,
                 )
 
         overflows = w_mm > avail_w + 0.35 or g_h_mm > avail_h + 0.35
@@ -345,7 +364,7 @@ class LayoutService:
         box_y = config.header_margin_y_mm
         eff_alignment = (
             line.alignment
-            if (config.header_auto_fit and line.alignment is not None)
+            if (config.use_excel_formatting and line.alignment is not None)
             else config.header_alignment
         )
         text_x = self._compute_aligned_x(box_x, avail_w, w_mm, eff_alignment) + offset.dx_mm
@@ -376,6 +395,8 @@ class LayoutService:
             alignment=eff_alignment,
             text_color_hex="#000000",
             bold=config.header_bold,
+            italic=eff_italic,
+            underline=eff_underline,
             overflows=overflows,
             overflow_reason=reason,
         )
@@ -425,6 +446,7 @@ class LayoutService:
         for idx, line in enumerate(lines, start=1):
             offset = config.line_offsets.get(idx, LineOffset(slot_index=idx))
             font_h = offset.font_height_mm or base_font_h
+            eff_italic = bool(config.use_excel_formatting and line.italic)
 
             if use_manual and (
                 offset.font_width_scale is not None or config.manual_body_width_scale is not None
@@ -437,6 +459,7 @@ class LayoutService:
                     font_h,
                     width_scale=width_scale,
                     char_spacing_mm=config.char_spacing_mm,
+                    italic=eff_italic,
                 )
             elif offset.font_width_scale is not None:
                 width_scale = offset.font_width_scale
@@ -447,6 +470,7 @@ class LayoutService:
                     font_h,
                     width_scale=width_scale,
                     char_spacing_mm=config.char_spacing_mm,
+                    italic=eff_italic,
                 )
             else:
                 font_h, width_scale, w_mm, g_h_mm, adv_mm = self._fit_line_width(
@@ -458,6 +482,7 @@ class LayoutService:
                     min_h=config.min_body_font_mm,
                     min_w_scale=config.min_width_scale,
                     char_spacing_mm=config.char_spacing_mm,
+                    italic=eff_italic,
                 )
             line_metrics.append((font_h, width_scale, w_mm, g_h_mm, adv_mm))
 
@@ -483,9 +508,11 @@ class LayoutService:
         for idx, (line, metrics) in enumerate(zip(lines, line_metrics), start=1):
             font_h, width_scale, w_mm, g_h_mm, _ = metrics
             offset = config.line_offsets.get(idx, LineOffset(slot_index=idx))
+            eff_italic = bool(config.use_excel_formatting and line.italic)
+            eff_underline = bool(config.use_excel_formatting and line.underline)
             eff_alignment = (
                 line.alignment
-                if (config.body_auto_fit and line.alignment is not None)
+                if (config.use_excel_formatting and line.alignment is not None)
                 else config.body_alignment
             )
             text_x = self._compute_aligned_x(box_x, avail_w, w_mm, eff_alignment) + offset.dx_mm
@@ -529,6 +556,8 @@ class LayoutService:
                     alignment=eff_alignment,
                     text_color_hex="#000000",
                     bold=config.body_bold,
+                    italic=eff_italic,
+                    underline=eff_underline,
                     overflows=overflows,
                     overflow_reason=reason,
                 )
@@ -566,6 +595,7 @@ class LayoutService:
                     candidate,
                     width_scale=1.0,
                     char_spacing_mm=config.char_spacing_mm,
+                    italic=bool(config.use_excel_formatting and line.italic),
                 )
                 total_g_h += g_h_mm
             total_h = total_g_h + max(0, n - 1) * spacing
@@ -586,43 +616,44 @@ class LayoutService:
         min_w_scale: float,
         max_w_scale: float,
         char_spacing_mm: float,
+        italic: bool = False,
     ) -> tuple[float, float, float, float]:
         h = max_h
         while h > min_h:
-            _, g_h_mm, _ = measure_text_mm(text, font_family, bold, h, 1.0, char_spacing_mm)
+            _, g_h_mm, _ = measure_text_mm(text, font_family, bold, h, 1.0, char_spacing_mm, italic=italic)
             if g_h_mm <= avail_h:
                 break
             h -= 0.25
         h = max(min_h, h)
 
-        w_mm, g_h_mm, _ = measure_text_mm(text, font_family, bold, h, 1.0, char_spacing_mm)
+        w_mm, g_h_mm, _ = measure_text_mm(text, font_family, bold, h, 1.0, char_spacing_mm, italic=italic)
         if w_mm <= avail_w:
             return h, min(1.0, max_w_scale), w_mm, g_h_mm
 
         needed_scale = avail_w / max(0.1, w_mm)
         if needed_scale >= min_w_scale:
             w_scaled, g_h_mm, _ = measure_text_mm(
-                text, font_family, bold, h, needed_scale, char_spacing_mm
+                text, font_family, bold, h, needed_scale, char_spacing_mm, italic=italic
             )
             return h, needed_scale, w_scaled, g_h_mm
 
         curr_h = h - 0.25
         while curr_h >= min_h:
             w_base, g_h_mm, _ = measure_text_mm(
-                text, font_family, bold, curr_h, 1.0, char_spacing_mm
+                text, font_family, bold, curr_h, 1.0, char_spacing_mm, italic=italic
             )
             if w_base <= avail_w:
                 return curr_h, 1.0, w_base, g_h_mm
             scale = avail_w / max(0.1, w_base)
             if scale >= min_w_scale:
                 w_scaled, g_h_mm, _ = measure_text_mm(
-                    text, font_family, bold, curr_h, scale, char_spacing_mm
+                    text, font_family, bold, curr_h, scale, char_spacing_mm, italic=italic
                 )
                 return curr_h, scale, w_scaled, g_h_mm
             curr_h -= 0.25
 
         w_min, g_h_min, _ = measure_text_mm(
-            text, font_family, bold, min_h, min_w_scale, char_spacing_mm
+            text, font_family, bold, min_h, min_w_scale, char_spacing_mm, italic=italic
         )
         return min_h, min_w_scale, w_min, g_h_min
 
@@ -636,9 +667,10 @@ class LayoutService:
         min_h: float,
         min_w_scale: float,
         char_spacing_mm: float,
+        italic: bool = False,
     ) -> tuple[float, float, float, float, float]:
         w_mm, g_h_mm, adv_mm = measure_text_mm(
-            text, font_family, bold, start_h, 1.0, char_spacing_mm
+            text, font_family, bold, start_h, 1.0, char_spacing_mm, italic=italic
         )
         if w_mm <= avail_w:
             return start_h, 1.0, w_mm, g_h_mm, adv_mm
@@ -646,27 +678,27 @@ class LayoutService:
         needed_scale = avail_w / max(0.1, w_mm)
         if needed_scale >= min_w_scale:
             w_scaled, g_h_mm, adv_mm = measure_text_mm(
-                text, font_family, bold, start_h, needed_scale, char_spacing_mm
+                text, font_family, bold, start_h, needed_scale, char_spacing_mm, italic=italic
             )
             return start_h, needed_scale, w_scaled, g_h_mm, adv_mm
 
         curr_h = start_h - 0.25
         while curr_h >= min_h:
             w_base, g_h_mm, adv_mm = measure_text_mm(
-                text, font_family, bold, curr_h, 1.0, char_spacing_mm
+                text, font_family, bold, curr_h, 1.0, char_spacing_mm, italic=italic
             )
             if w_base <= avail_w:
                 return curr_h, 1.0, w_base, g_h_mm, adv_mm
             scale = avail_w / max(0.1, w_base)
             if scale >= min_w_scale:
                 w_scaled, g_h_mm, adv_mm = measure_text_mm(
-                    text, font_family, bold, curr_h, scale, char_spacing_mm
+                    text, font_family, bold, curr_h, scale, char_spacing_mm, italic=italic
                 )
                 return curr_h, scale, w_scaled, g_h_mm, adv_mm
             curr_h -= 0.25
 
         w_min, g_h_min, adv_min = measure_text_mm(
-            text, font_family, bold, min_h, min_w_scale, char_spacing_mm
+            text, font_family, bold, min_h, min_w_scale, char_spacing_mm, italic=italic
         )
         return min_h, min_w_scale, w_min, g_h_min, adv_min
 

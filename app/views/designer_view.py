@@ -328,7 +328,7 @@ class StickerDesignerView(QWidget):
         self._bc_policy.addItem("Warn & Print Without Barcode", MissingBarcodePolicy.WARN_AND_PRINT_WITHOUT.value)
         self._bc_policy.addItem("Block Printing If Missing/Invalid", MissingBarcodePolicy.BLOCK_PRINT.value)
 
-        source_lbl = QLabel("Barcode Master Mapping (Authoritative)")
+        source_lbl = QLabel("Barcode No. column in the product worksheet")
         source_lbl.setStyleSheet("font-weight: 700; color: #0037B0; background: transparent;")
 
         f.addRow("", self._bc_enabled)
@@ -350,10 +350,12 @@ class StickerDesignerView(QWidget):
         self._gen_w = self._dspin(40.0, 200.0, 1.0, " mm")
         self._gen_h = self._dspin(25.0, 200.0, 1.0, " mm")
         self._gen_preview_scale = self._dspin(0.5, 2.0, 0.1, "×")
+        self._gen_excel_fmt = QCheckBox("Use Excel Cell Formatting (Alignment, Italic, Underline)")
         self._gen_lock = QCheckBox("Lock Formatting Against Accidental Edits")
         f.addRow("Sticker Width:", self._gen_w)
         f.addRow("Sticker Height:", self._gen_h)
         f.addRow("Preview Scaling:", self._gen_preview_scale)
+        f.addRow("", self._gen_excel_fmt)
         f.addRow("", self._gen_lock)
         note = QLabel("Print offsets (X/Y) are configured in Printer Settings. Both Preview and TSC Printing share one exact rendering engine.")
         note.setObjectName("PageSubtitle")
@@ -391,7 +393,7 @@ class StickerDesignerView(QWidget):
         for chk in (
             self._hdr_auto_fit, self._hdr_bold,
             self._body_auto_fit, self._body_bold,
-            self._bc_enabled, self._bc_hri, self._gen_lock,
+            self._bc_enabled, self._bc_hri, self._gen_excel_fmt, self._gen_lock,
         ):
             chk.toggled.connect(self._on_draft_changed)
 
@@ -453,6 +455,7 @@ class StickerDesignerView(QWidget):
             self._gen_w.setValue(d.sticker_width_mm)
             self._gen_h.setValue(d.sticker_height_mm)
             self._gen_preview_scale.setValue(d.preview_scale)
+            self._gen_excel_fmt.setChecked(d.use_excel_formatting)
             self._gen_lock.setChecked(d.is_locked)
             self._load_line_offset()
         finally:
@@ -517,6 +520,7 @@ class StickerDesignerView(QWidget):
         d.sticker_width_mm = float(self._gen_w.value())
         d.sticker_height_mm = float(self._gen_h.value())
         d.preview_scale = float(self._gen_preview_scale.value())
+        d.use_excel_formatting = self._gen_excel_fmt.isChecked()
         d.is_locked = self._gen_lock.isChecked()
         self._mark_dirty(True)
         self._refresh_preview()

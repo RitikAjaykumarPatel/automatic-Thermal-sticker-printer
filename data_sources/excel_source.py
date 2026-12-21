@@ -1,4 +1,4 @@
-"""Read-only two-worksheet Excel data source (Product Master + Barcode Master)."""
+"""Read-only Excel data source with product and barcode data on one worksheet."""
 
 from __future__ import annotations
 
@@ -19,14 +19,7 @@ from openpyxl.cell.cell import Cell
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
-from config.constants import (
-    BARCODE_LOGICAL_FIELDS,
-    DEFAULT_BARCODE_HEADERS,
-    DEFAULT_BARCODE_SHEET,
-    DEFAULT_PRODUCT_HEADERS,
-    DEFAULT_PRODUCT_SHEET,
-    PRODUCT_LOGICAL_FIELDS,
-)
+from config.constants import DEFAULT_PRODUCT_HEADERS, DEFAULT_PRODUCT_SHEET, PRODUCT_LOGICAL_FIELDS
 from data_sources.base import BaseDataSource, ConnectionTestResult
 from models.exceptions import ExcelReloadError, WorkbookLoadError, WorkbookLockedError
 from models.layout import BarcodeFormat, TextAlignment
@@ -49,10 +42,6 @@ _EXCEL_ERR_LITERALS = {"#N/A", "#NAME?", "#REF!", "#VALUE!", "#DIV/0!", "#NUM!",
 
 def _normalize_header(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().lower())
-
-
-def _normalize_name(text: str) -> str:
-    return re.sub(r"\s+", " ", (text or "").strip().lower())
 
 
 def _read_bytes_win32_shared(path: Path) -> bytes:
@@ -184,7 +173,38 @@ def _parse_horizontal_alignment(horiz: object) -> Optional[TextAlignment]:
         return TextAlignment.CENTER
     if key == "right":
         return TextAlignment.RIGHT
+    if key == "justify":
+        return TextAlignment.JUSTIFY
     return None
+
+
+def _iter_cell_style_objects(
+    cell: Optional[Cell],
+    ws: Optional[Any] = None,
+    row_num: Optional[int] = None,
+    col_idx: Optional[int] = None,
+):
+    """Yield style-bearing objects in precedence order: cell, row dimension, column dimension."""
+    if cell is not None:
+        yield cell
+
+    if ws is not None and row_num is not None:
+        row_dims = getattr(ws, "row_dimensions", None)
+        if row_dims and row_num in row_dims:
+            yield row_dims[row_num]
+
+    if ws is not None and col_idx is not None:
+        col_dims = getattr(ws, "column_dimensions", None)
+        if col_dims:
+            col_num = col_idx + 1
+            col_letter = get_column_letter(col_num)
+            if col_letter in col_dims:
+                yield col_dims[col_letter]
+            for dim in col_dims.values():
+                d_min = getattr(dim, "min", None)
+                d_max = getattr(dim, "max", None)
+                if d_min is not None and d_max is not None and d_min <= col_num <= d_max:
+                    yield dim
 
 
 def _read_cell_alignment(
@@ -193,45 +213,56 @@ def _read_cell_alignment(
     row_num: Optional[int] = None,
     col_idx: Optional[int] = None,
 ) -> Optional[TextAlignment]:
-    """Read explicit horizontal alignment (left/center/right) from cell, row, or column."""
-    if cell is not None:
-        align_obj = getattr(cell, "alignment", None)
+    """Read explicit horizontal alignment (left/center/right/justify) from cell, row, or column."""
+    for target in _iter_cell_style_objects(cell, ws=ws, row_num=row_num, col_idx=col_idx):
+        align_obj = getattr(target, "alignment", None)
         parsed = _parse_horizontal_alignment(getattr(align_obj, "horizontal", None))
         if parsed is not None:
             return parsed
-
-    if ws is not None and row_num is not None:
-        row_dims = getattr(ws, "row_dimensions", None)
-        if row_dims and row_num in row_dims:
-            parsed = _parse_horizontal_alignment(getattr(getattr(row_dims[row_num], "alignment", None), "horizontal", None))
-            if parsed is not None:
-                return parsed
-
-    if ws is not None and col_idx is not None:
-        col_dims = getattr(ws, "column_dimensions", None)
-        if col_dims:
-            col_num = col_idx + 1
-            col_letter = get_column_letter(col_num)
-            if col_letter in col_dims:
-                parsed = _parse_horizontal_alignment(
-                    getattr(getattr(col_dims[col_letter], "alignment", None), "horizontal", None)
-                )
-                if parsed is not None:
-                    return parsed
-            for dim in col_dims.values():
-                d_min = getattr(dim, "min", None)
-                d_max = getattr(dim, "max", None)
-                if d_min is not None and d_max is not None and d_min <= col_num <= d_max:
-                    parsed = _parse_horizontal_alignment(
-                        getattr(getattr(dim, "alignment", None), "horizontal", None)
-                    )
-                    if parsed is not None:
-                        return parsed
     return None
 
 
+def _parse_underline_flag(underline: object) -> Optional[bool]:
+    if underline is None:
+        return None
+    if isinstance(underline, bool):
+        return underline
+    if isinstance(underline, str):
+        key = underline.strip().lower()
+        if key in ("", "none", "false"):
+            return False
+        return True
+    return bool(underline)
+
+
+def _read_cell_font_style(
+    cell: Optional[Cell],
+    ws: Optional[Any] = None,
+    row_num: Optional[int] = None,
+    col_idx: Optional[int] = None,
+) -> tuple[bool, bool]:
+    """Read (italic, underline) flags from cell, row, or column font styles."""
+    italic: Optional[bool] = None
+    underline: Optional[bool] = None
+    for target in _iter_cell_style_objects(cell, ws=ws, row_num=row_num, col_idx=col_idx):
+        font_obj = getattr(target, "font", None)
+        if font_obj is None:
+            continue
+        if italic is None:
+            raw_italic = getattr(font_obj, "italic", None)
+            if raw_italic is not None:
+                italic = bool(raw_italic)
+        if underline is None:
+            parsed_ul = _parse_underline_flag(getattr(font_obj, "underline", None))
+            if parsed_ul is not None:
+                underline = parsed_ul
+        if italic is not None and underline is not None:
+            break
+    return bool(italic), bool(underline)
+
+
 class ExcelDataSource(BaseDataSource):
-    """Reads Product Master + Barcode Master from an Excel workbook without modifying it."""
+    """Reads product and assigned barcode data from one worksheet without modifying it."""
 
     def __init__(self, config: ExcelConfig, barcode_format: BarcodeFormat = BarcodeFormat.CODE128) -> None:
         self._config = config
@@ -402,150 +433,11 @@ class ExcelDataSource(BaseDataSource):
             prod_sheet_name = ws_prod_val.title
             ws_prod_form = wb_form[prod_sheet_name]
 
-            # Barcode Master lookup (authoritative source)
-            barcode_sheet_name = (self._config.barcode_sheet_name or DEFAULT_BARCODE_SHEET).strip()
-            barcode_sheet_found = barcode_sheet_name in wb_val.sheetnames
-            barcode_master: dict[str, tuple[str, str, int]] = {}  # item_no -> (product_name, barcode_no, row_num)
-            barcode_item_rows: dict[str, list[int]] = {}
+            # Legacy report fields continue to identify the product worksheet.
+            barcode_sheet_name = prod_sheet_name
+            barcode_sheet_found = True
             barcode_owners: dict[str, list[str]] = {}  # barcode_no -> [item_no, ...]
             barcode_count = 0
-
-            if barcode_sheet_found:
-                ws_bc = wb_val[barcode_sheet_name]
-                bc_header = next(ws_bc.iter_rows(min_row=1, max_row=1), None) if self._config.has_header_row else None
-                bc_col = self._resolve_columns(
-                    bc_header,
-                    BARCODE_LOGICAL_FIELDS,
-                    DEFAULT_BARCODE_HEADERS,
-                    self._config.barcode_column_mapping,
-                )
-                missing_bc_cols = [f for f in ("item_no", "barcode_no") if f not in bc_col]
-                if missing_bc_cols:
-                    readable = ", ".join(DEFAULT_BARCODE_HEADERS[m] for m in missing_bc_cols)
-                    issues.append(
-                        ValidationIssue(
-                            code="BARCODE_SHEET_MISSING_COLS",
-                            severity=ValidationSeverity.ERROR,
-                            sheet=barcode_sheet_name,
-                            message=f"Barcode Master is missing required column(s): {readable}.",
-                        )
-                    )
-                else:
-                    start_row = 2 if self._config.has_header_row else 1
-                    item_idx = bc_col["item_no"]
-                    name_idx = bc_col.get("product_name")
-                    code_idx = bc_col["barcode_no"]
-
-                    for row_num, row in enumerate(ws_bc.iter_rows(min_row=start_row), start=start_row):
-                        item_val = _format_cell_value(row[item_idx]) if item_idx < len(row) else None
-                        if not item_val:
-                            continue
-                        barcode_count += 1
-                        bc_name = (_format_cell_value(row[name_idx]) if (name_idx is not None and name_idx < len(row)) else None) or ""
-                        bc_code = (_format_cell_value(row[code_idx]) if code_idx < len(row) else None) or ""
-
-                        barcode_item_rows.setdefault(item_val, []).append(row_num)
-                        if not bc_name:
-                            issues.append(
-                                ValidationIssue(
-                                    code="BARCODE_BLANK_PRODUCT_NAME",
-                                    severity=ValidationSeverity.WARNING,
-                                    sheet=barcode_sheet_name,
-                                    item_no=item_val,
-                                    row_number=row_num,
-                                    message=f"Blank Product Name in Barcode Master for Item No. '{item_val}' (row {row_num}).",
-                                )
-                            )
-                        if not bc_code:
-                            issues.append(
-                                ValidationIssue(
-                                    code="BARCODE_BLANK_NUMBER",
-                                    severity=ValidationSeverity.WARNING,
-                                    sheet=barcode_sheet_name,
-                                    item_no=item_val,
-                                    row_number=row_num,
-                                    message=f"Blank Barcode No. in Barcode Master for Item No. '{item_val}' (row {row_num}).",
-                                )
-                            )
-                        else:
-                            if bc_code in _EXCEL_ERR_LITERALS:
-                                issues.append(
-                                    ValidationIssue(
-                                        code="BARCODE_EXCEL_ERROR",
-                                        severity=ValidationSeverity.ERROR,
-                                        sheet=barcode_sheet_name,
-                                        item_no=item_val,
-                                        row_number=row_num,
-                                        message=f"Excel error '{bc_code}' in Barcode Master for Item No. '{item_val}'.",
-                                    )
-                                )
-                            else:
-                                barcode_owners.setdefault(bc_code, []).append(item_val)
-                                valid_bc, bc_err = validate_barcode_data(bc_code, self._barcode_format)
-                                if not valid_bc:
-                                    issues.append(
-                                        ValidationIssue(
-                                            code="BARCODE_INVALID_FORMAT",
-                                            severity=ValidationSeverity.WARNING,
-                                            sheet=barcode_sheet_name,
-                                            item_no=item_val,
-                                            row_number=row_num,
-                                            message=f"Item No. '{item_val}' barcode '{bc_code}' invalid for {self._barcode_format.value.upper()}: {bc_err}",
-                                        )
-                                    )
-
-                        # Keep first entry on duplicate Item No.
-                        barcode_master.setdefault(item_val, (bc_name, bc_code, row_num))
-            else:
-                issues.append(
-                    ValidationIssue(
-                        code="BARCODE_SHEET_MISSING",
-                        severity=ValidationSeverity.WARNING,
-                        sheet=barcode_sheet_name,
-                        message=(
-                            f"Worksheet '{barcode_sheet_name}' not found. "
-                            "Barcode Master is the authoritative source for assigned barcodes."
-                        ),
-                    )
-                )
-
-            # Duplicate Item No. in Barcode Master
-            for item_val, rows in barcode_item_rows.items():
-                if len(rows) > 1:
-                    issues.append(
-                        ValidationIssue(
-                            code="DUPLICATE_ITEM_BARCODE_MASTER",
-                            severity=ValidationSeverity.ERROR,
-                            sheet=barcode_sheet_name,
-                            item_no=item_val,
-                            row_number=rows[0],
-                            message=f"Duplicate Item No. '{item_val}' in Barcode Master (rows {', '.join(map(str, rows))}).",
-                        )
-                    )
-
-            # Duplicate Barcode No. across different Item Nos.
-            dup_barcodes: dict[str, list[str]] = {}
-            for bc_code, owners in barcode_owners.items():
-                unique_owners = list(dict.fromkeys(owners))
-                if len(unique_owners) > 1:
-                    dup_barcodes[bc_code] = unique_owners
-                    sev = (
-                        ValidationSeverity.ERROR
-                        if self._config.enforce_unique_barcodes
-                        else ValidationSeverity.WARNING
-                    )
-                    issues.append(
-                        ValidationIssue(
-                            code="DUPLICATE_BARCODE_NO",
-                            severity=sev,
-                            sheet=barcode_sheet_name,
-                            item_no=unique_owners[0],
-                            message=(
-                                f"Duplicate Barcode No. '{bc_code}' assigned to multiple items: "
-                                f"{', '.join(unique_owners)}."
-                            ),
-                        )
-                    )
 
             # Product Master loading
             prod_header = next(ws_prod_val.iter_rows(min_row=1, max_row=1), None) if self._config.has_header_row else None
@@ -586,7 +478,6 @@ class ExcelDataSource(BaseDataSource):
 
             prod_item_rows: dict[str, list[int]] = {}
             products: list[ProductRecord] = []
-            seen_product_items: set[str] = set()
             matched_barcode_count = 0
             missing_barcode_count = 0
             formula_rows_detected = 0
@@ -600,7 +491,6 @@ class ExcelDataSource(BaseDataSource):
                 if not item_no:
                     continue
 
-                seen_product_items.add(item_no)
                 prod_item_rows.setdefault(item_no, []).append(row_num)
 
                 def get_field(field_name: str) -> Optional[str]:
@@ -609,18 +499,28 @@ class ExcelDataSource(BaseDataSource):
                         return None
                     return _format_cell_value(val_row[idx])
 
-                def get_field_alignment(field_name: str) -> Optional[TextAlignment]:
+                def get_field_style(field_name: str) -> tuple[Optional[TextAlignment], bool, bool]:
                     idx = prod_col.get(field_name)
                     if idx is None:
-                        return None
+                        return None, False, False
                     cell = val_row[idx] if idx < len(val_row) else None
-                    return _read_cell_alignment(cell, ws=ws_prod_val, row_num=row_num, col_idx=idx)
+                    align = _read_cell_alignment(cell, ws=ws_prod_val, row_num=row_num, col_idx=idx)
+                    italic, underline = _read_cell_font_style(
+                        cell, ws=ws_prod_val, row_num=row_num, col_idx=idx
+                    )
+                    return align, italic, underline
 
                 product_name = get_field("product_name") or ""
                 raw_lines = [get_field(f"line_{i}") for i in range(1, 7)]
-                raw_alignments = [get_field_alignment(f"line_{i}") for i in range(1, 7)]
+                raw_styles = [get_field_style(f"line_{i}") for i in range(1, 7)]
                 populated = [
-                    StickerLine(line_number=i + 1, text=txt, alignment=raw_alignments[i])
+                    StickerLine(
+                        line_number=i + 1,
+                        text=txt,
+                        alignment=raw_styles[i][0],
+                        italic=raw_styles[i][1],
+                        underline=raw_styles[i][2],
+                    )
                     for i, txt in enumerate(raw_lines)
                     if txt
                 ]
@@ -654,7 +554,7 @@ class ExcelDataSource(BaseDataSource):
                         )
                     )
 
-                # Inspect Product Master Barcode No. cell for formula preservation & cached value check
+                # Read the assigned barcode directly from this product row.
                 pm_raw: Optional[str] = None
                 pm_has_formula = False
                 if bc_raw_idx is not None:
@@ -675,101 +575,67 @@ class ExcelDataSource(BaseDataSource):
                                     row_number=row_num,
                                     message=(
                                         f"Item No. '{item_no}' has an Excel formula in Barcode No. "
-                                        "without a cached value; SmartLabel resolved directly from Barcode Master."
+                                        "without a cached value. Enter the assigned barcode directly in this column."
                                     ),
                                 )
                             )
 
-                # Authoritative lookup in Barcode Master (Item No. -> Barcode No.)
-                resolved_bc = ""
-                bc_from_master = False
+                resolved_bc = pm_raw if pm_raw and pm_raw not in _EXCEL_ERR_LITERALS else ""
+                bc_from_master = bool(resolved_bc)
                 bc_status = "missing"
                 bc_warning: Optional[str] = None
 
-                if barcode_sheet_found and item_no in barcode_master:
-                    bm_name, bm_code, _bm_row = barcode_master[item_no]
-                    bc_from_master = True
-                    if bm_code and bm_code not in _EXCEL_ERR_LITERALS:
-                        resolved_bc = bm_code
-                        matched_barcode_count += 1
-                        valid_bc, bc_err = validate_barcode_data(resolved_bc, self._barcode_format)
-                        if not valid_bc:
-                            bc_status = "invalid"
-                            bc_warning = f"Barcode '{resolved_bc}' invalid for {self._barcode_format.value.upper()}: {bc_err}"
-                            row_warnings.append(bc_warning)
-                        elif resolved_bc in dup_barcodes and self._config.enforce_unique_barcodes:
-                            bc_status = "duplicate"
-                            bc_warning = (
-                                f"Duplicate Barcode No. '{resolved_bc}' shared with: "
-                                f"{', '.join(dup_barcodes[resolved_bc])}."
-                            )
-                            row_warnings.append(bc_warning)
-                        else:
-                            bc_status = "valid"
-
-                        # Cross-check Product Name between sheets
-                        if bm_name and product_name and _normalize_name(bm_name) != _normalize_name(product_name):
-                            mm_msg = (
-                                f"Product Name mismatch for Item No. '{item_no}': "
-                                f"Product Master='{product_name}' vs Barcode Master='{bm_name}'."
-                            )
-                            row_warnings.append(mm_msg)
-                            issues.append(
-                                ValidationIssue(
-                                    code="PRODUCT_NAME_MISMATCH",
-                                    severity=ValidationSeverity.WARNING,
-                                    sheet=prod_sheet_name,
-                                    item_no=item_no,
-                                    row_number=row_num,
-                                    message=mm_msg,
-                                )
-                            )
-
-                        # Cross-check cached Product Master value if present and not an error literal
-                        if pm_raw and pm_raw not in _EXCEL_ERR_LITERALS and pm_raw != resolved_bc:
-                            diff_msg = (
-                                f"Barcode mismatch for Item No. '{item_no}': "
-                                f"Product Master='{pm_raw}' vs authoritative Barcode Master='{resolved_bc}'."
-                            )
-                            row_warnings.append(diff_msg)
-                            issues.append(
-                                ValidationIssue(
-                                    code="BARCODE_CACHE_MISMATCH",
-                                    severity=ValidationSeverity.WARNING,
-                                    sheet=prod_sheet_name,
-                                    item_no=item_no,
-                                    row_number=row_num,
-                                    message=diff_msg,
-                                )
-                            )
-                    else:
-                        missing_barcode_count += 1
-                        bc_status = "missing"
-                        bc_warning = f"Barcode mapping in Barcode Master is blank for Item No. '{item_no}'."
+                if resolved_bc:
+                    barcode_count += 1
+                    matched_barcode_count += 1
+                    barcode_owners.setdefault(resolved_bc, []).append(item_no)
+                    valid_bc, bc_err = validate_barcode_data(resolved_bc, self._barcode_format)
+                    if not valid_bc:
+                        bc_status = "invalid"
+                        bc_warning = (
+                            f"Barcode '{resolved_bc}' invalid for "
+                            f"{self._barcode_format.value.upper()}: {bc_err}"
+                        )
                         row_warnings.append(bc_warning)
+                        issues.append(
+                            ValidationIssue(
+                                code="BARCODE_INVALID_FORMAT",
+                                severity=ValidationSeverity.WARNING,
+                                sheet=prod_sheet_name,
+                                item_no=item_no,
+                                row_number=row_num,
+                                message=bc_warning,
+                            )
+                        )
+                    else:
+                        bc_status = "valid"
                 else:
                     missing_barcode_count += 1
-                    if not barcode_sheet_found and pm_raw and pm_raw not in _EXCEL_ERR_LITERALS:
-                        # Do NOT silently fabricate; only note if Barcode Master sheet missing
-                        bc_status = "missing"
-                        bc_warning = (
-                            f"Barcode Master worksheet '{barcode_sheet_name}' not found for Item No. '{item_no}'. "
-                            "Add Barcode Master mapping before barcode printing."
+                    if pm_raw in _EXCEL_ERR_LITERALS:
+                        bc_warning = f"Barcode No. contains Excel error '{pm_raw}' for Item No. '{item_no}'."
+                        issues.append(
+                            ValidationIssue(
+                                code="BARCODE_EXCEL_ERROR",
+                                severity=ValidationSeverity.ERROR,
+                                sheet=prod_sheet_name,
+                                item_no=item_no,
+                                row_number=row_num,
+                                message=bc_warning,
+                            )
                         )
                     else:
-                        bc_status = "missing"
-                        bc_warning = f"No Barcode Master mapping found for Item No. '{item_no}'."
-                    row_warnings.append(bc_warning)
-                    issues.append(
-                        ValidationIssue(
-                            code="BARCODE_MAPPING_MISSING",
-                            severity=ValidationSeverity.WARNING,
-                            sheet=prod_sheet_name,
-                            item_no=item_no,
-                            row_number=row_num,
-                            message=bc_warning,
+                        bc_warning = f"Barcode No. is blank for Item No. '{item_no}'."
+                        issues.append(
+                            ValidationIssue(
+                                code="BARCODE_MAPPING_MISSING",
+                                severity=ValidationSeverity.WARNING,
+                                sheet=prod_sheet_name,
+                                item_no=item_no,
+                                row_number=row_num,
+                                message=bc_warning,
+                            )
                         )
-                    )
+                    row_warnings.append(bc_warning)
 
                 products.append(
                     ProductRecord(
@@ -803,19 +669,45 @@ class ExcelDataSource(BaseDataSource):
                     )
                 )
 
-            # Orphan Item Nos in Barcode Master not present in Product Master
-            orphan_items = sorted(k for k in barcode_master.keys() if k not in seen_product_items)
-            for item_val in orphan_items:
+            # Duplicate Barcode No. values in the same product worksheet
+            dup_barcodes: dict[str, list[str]] = {}
+            for bc_code, owners in barcode_owners.items():
+                unique_owners = list(dict.fromkeys(owners))
+                if len(unique_owners) <= 1:
+                    continue
+                dup_barcodes[bc_code] = unique_owners
+                severity = (
+                    ValidationSeverity.ERROR
+                    if self._config.enforce_unique_barcodes
+                    else ValidationSeverity.WARNING
+                )
                 issues.append(
                     ValidationIssue(
-                        code="ORPHAN_BARCODE_ITEM",
-                        severity=ValidationSeverity.WARNING,
+                        code="DUPLICATE_BARCODE_NO",
+                        severity=severity,
                         sheet=barcode_sheet_name,
-                        item_no=item_val,
-                        row_number=barcode_master[item_val][2],
-                        message=f"Item No. '{item_val}' exists in Barcode Master but not in Product Master.",
+                        item_no=unique_owners[0],
+                        message=(
+                            f"Duplicate Barcode No. '{bc_code}' assigned to multiple items: "
+                            f"{', '.join(unique_owners)}."
+                        ),
                     )
                 )
+
+            if self._config.enforce_unique_barcodes and dup_barcodes:
+                for idx, product in enumerate(products):
+                    if product.barcode_no in dup_barcodes and product.barcode_status == "valid":
+                        warning = (
+                            f"Duplicate Barcode No. '{product.barcode_no}' shared with: "
+                            f"{', '.join(dup_barcodes[product.barcode_no])}."
+                        )
+                        products[idx] = product.model_copy(
+                            update={
+                                "barcode_status": "duplicate",
+                                "barcode_warning": warning,
+                                "warnings": [*product.warnings, warning],
+                            }
+                        )
 
             report = ExcelValidationReport(
                 ok=True,
@@ -830,7 +722,7 @@ class ExcelDataSource(BaseDataSource):
                 missing_barcode_count=missing_barcode_count,
                 duplicate_item_nos=dup_prod_items,
                 duplicate_barcodes=dup_barcodes,
-                orphan_barcode_items=orphan_items,
+                orphan_barcode_items=[],
                 formula_rows_detected=formula_rows_detected,
                 unresolved_formula_rows=unresolved_formula_rows,
                 issues=issues,
@@ -853,7 +745,7 @@ class ExcelDataSource(BaseDataSource):
                 workbook_name=Path(self._config.workbook_path).name if self._config.workbook_path else "",
                 workbook_path=self._config.workbook_path,
                 product_sheet=self._config.product_sheet_name,
-                barcode_sheet=self._config.barcode_sheet_name,
+                barcode_sheet=self._config.product_sheet_name,
                 error_message=exc.user_message,
                 issues=[
                     ValidationIssue(
@@ -903,7 +795,7 @@ class ExcelDataSource(BaseDataSource):
         details = [
             f"Workbook: {report.workbook_name}",
             f"Product sheet: {report.product_sheet} ({report.product_count} items)",
-            f"Barcode sheet: {report.barcode_sheet} ({'found' if report.barcode_sheet_found else 'MISSING'}, {report.barcode_count} records)",
+            f"Barcode No. column: {report.barcode_count} assigned / {report.product_count} products",
             f"Matched barcodes: {report.matched_barcode_count} / {report.product_count}",
         ]
         if report.error_count:

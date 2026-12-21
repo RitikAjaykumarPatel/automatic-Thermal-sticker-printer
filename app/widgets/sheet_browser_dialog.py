@@ -25,7 +25,7 @@ from models.product import ProductRecord
 
 
 class ConnectedSheetDialog(QDialog):
-    """Browse Product Master records with resolved Barcode Master assignments."""
+    """Browse product records and barcode values from the same worksheet."""
 
     item_selected = Signal(str)
 
@@ -76,7 +76,7 @@ class ConnectedSheetDialog(QDialog):
         root.addWidget(self._table, stretch=1)
 
         bottom = QHBoxLayout()
-        hint = QLabel("Read-only view of Product Master with authoritative Barcode Master mapping.")
+        hint = QLabel("Read-only product worksheet view, including the Barcode No. column.")
         hint.setObjectName("PageSubtitle")
         self._load_btn = QPushButton("Load Selected Item")
         self._load_btn.setObjectName("PrimaryButton")

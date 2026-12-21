@@ -5,7 +5,7 @@ SmartLabel is an offline Windows desktop application for thermal product sticker
 
 ## 2. Scope
 - Product lookup by exact **Item No.** (leading zeros preserved) or partial **Product Name**.
-- Two-worksheet Excel workbook input: **Product Master** and **Barcode Master** (read-only, never modified).
+- Single-worksheet Excel workbook input with product details, sticker lines, and assigned barcode in the same row (read-only, never modified).
 - Dynamic **three-zone monochrome sticker layout** (Header, Body, optional Barcode).
 - Company-assigned barcode printing (Code 128, Code 39, EAN-13, optional QR Code).
 - Role-based access control (Operator vs Administrator) with Argon2id password protection and audit logging.
@@ -17,9 +17,9 @@ SmartLabel is an offline Windows desktop application for thermal product sticker
 |---|---|---|
 | FR-01 | Exact `Item No.` search preserving leading zeros | Implemented |
 | FR-02 | Partial case-insensitive `Product Name` search with multi-match picker | Implemented |
-| FR-03 | Read-only lock-safe two-sheet Excel reading (`Product Master` + `Barcode Master`) | Implemented |
-| FR-04 | Authoritative `Barcode Master` lookup without overwriting Excel formulas | Implemented |
-| FR-05 | Comprehensive Excel validation report (duplicates, orphans, mismatches, blanks) | Implemented |
+| FR-03 | Read-only lock-safe Excel reading of product and barcode columns from one worksheet | Implemented |
+| FR-04 | Read the assigned `Barcode No.` directly from its product row without generating values | Implemented |
+| FR-05 | Excel validation report for duplicate items/barcodes, invalid formats, and blanks | Implemented |
 | FR-06 | Three-zone layout: Zone 1 fixed height white/black Line 1; Zone 2 dynamic width Lines 2–6; Zone 3 optional rotated barcode | Implemented |
 | FR-07 | Unified single rendering pipeline for Designer Preview, Operator Preview, and Printing | Implemented |
 | FR-08 | Barcode formats: Code 128, Code 39, EAN-13 (checksum verified), optional QR Code | Implemented |

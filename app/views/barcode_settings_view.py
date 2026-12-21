@@ -64,8 +64,8 @@ class BarcodeSettingsView(QWidget):
         t = QLabel("Zone 3 — Barcode Configuration")
         t.setObjectName("SectionTitle")
         sub = QLabel(
-            "Barcodes are always sourced from the authoritative Barcode Master worksheet — "
-            "never auto-generated from Item No."
+            "Barcodes are entered in the Barcode No. column on the same product row. "
+            "SmartLabel never generates a barcode from Item No."
         )
         sub.setObjectName("PageSubtitle")
         sub.setWordWrap(True)
@@ -79,7 +79,7 @@ class BarcodeSettingsView(QWidget):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self._enabled_chk = QCheckBox("Enable barcode printing in Zone 3")
-        self._src_lbl = QLabel("Barcode Master mapping (Read-Only)")
+        self._src_lbl = QLabel("Product Master Barcode No. column (Read-Only)")
         self._src_lbl.setStyleSheet("font-weight: 700; color: #0037B0; background: transparent;")
 
         self._format_combo = QComboBox()

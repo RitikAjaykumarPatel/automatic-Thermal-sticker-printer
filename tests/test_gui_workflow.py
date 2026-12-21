@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt
 
 from app.main_window import SmartLabelMainWindow
 from app.state import SmartLabelController
+from app.views.data_source_view import DataSourceView
 from database.sqlite_db import SQLiteDatabase
 from models.exceptions import AuthorizationError
 
@@ -98,6 +99,17 @@ def test_designer_dirty_state_cancel_and_save(
     designer._on_cancel()  # noqa: SLF001
     assert not designer.is_dirty
     assert designer._hdr_height.value() == orig_h  # noqa: SLF001
+
+
+def test_excel_mapping_uses_one_barcode_column(qtbot, temp_db: SQLiteDatabase) -> None:
+    view = DataSourceView(SmartLabelController(db=temp_db))
+    qtbot.addWidget(view)
+
+    assert "barcode_no" in view._prod_col_inputs  # noqa: SLF001
+    assert not hasattr(view, "_bc_sheet_combo")
+    assert not hasattr(view, "_bc_col_inputs")
+    settings = view._collect_settings()  # noqa: SLF001
+    assert settings.excel.product_column_mapping["barcode_no"] == "Barcode No."
 
 
 def test_ui_refinements_workflow_strip_lock_icon_timeout_and_operator_printer(

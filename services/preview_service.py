@@ -199,7 +199,12 @@ class PreviewService:
 
         text_color = "#000000"
         size_px = max(6, round(line.font_height_mm * px_per_mm))
-        font = load_pil_font(line.font_family or plan.font_family, line.bold, size_px)
+        font = load_pil_font(
+            line.font_family or plan.font_family,
+            line.bold,
+            size_px,
+            italic=line.italic,
+        )
         char_spacing_px = line.char_spacing_mm * px_per_mm
 
         bbox = font.getbbox(line.text)
@@ -221,8 +226,9 @@ class PreviewService:
         dest_x = round(line.text_x_mm * px_per_mm)
         dest_y = round(line.text_y_mm * px_per_mm)
 
+        justified_drawn = False
         if line.alignment.value == "justify" and len(line.text.split()) > 1:
-            if _draw_justified_text(
+            justified_drawn = _draw_justified_text(
                 canvas,
                 (dest_x, dest_y),
                 line.text,
@@ -231,34 +237,53 @@ class PreviewService:
                 line.box_width_mm * px_per_mm,
                 char_spacing_px,
                 line.font_width_scale,
-            ):
-                return
+            )
 
-        if abs(line.font_width_scale - 1.0) < 0.01:
-            _draw_text_with_spacing(
-                draw,
-                (dest_x - glyph_offset_x, dest_y - glyph_offset_y),
-                line.text,
-                font,
-                text_color,
-                char_spacing_px,
+        if not justified_drawn:
+            if abs(line.font_width_scale - 1.0) < 0.01:
+                _draw_text_with_spacing(
+                    draw,
+                    (dest_x - glyph_offset_x, dest_y - glyph_offset_y),
+                    line.text,
+                    font,
+                    text_color,
+                    char_spacing_px,
+                )
+            else:
+                pad = 6
+                tmp = Image.new("RGBA", (raw_w + pad * 2, raw_h + pad * 2), (0, 0, 0, 0))
+                tmp_draw = ImageDraw.Draw(tmp)
+                _draw_text_with_spacing(
+                    tmp_draw,
+                    (pad - glyph_offset_x, pad - glyph_offset_y),
+                    line.text,
+                    font,
+                    text_color,
+                    char_spacing_px,
+                )
+                scaled_w = max(1, round(tmp.width * line.font_width_scale))
+                scaled = tmp.resize((scaled_w, tmp.height), Image.Resampling.LANCZOS)
+                offset_pad_x = round(pad * line.font_width_scale)
+                canvas.alpha_composite(scaled, (dest_x - offset_pad_x, dest_y - pad))
+
+        if line.underline:
+            try:
+                ascent, descent = font.getmetrics()
+            except AttributeError:
+                ascent = round(size_px * 0.8)
+                descent = round(size_px * 0.2)
+            baseline_y = dest_y - glyph_offset_y + ascent
+            ul_offset = max(1, round(descent * 0.28)) if descent > 0 else max(1, round(size_px * 0.06))
+            ul_y = baseline_y + ul_offset
+            ul_thickness = max(1, round(size_px * 0.065))
+            if justified_drawn:
+                ul_w = max(1, round(line.box_width_mm * px_per_mm))
+            else:
+                ul_w = max(1, round(raw_w * line.font_width_scale))
+            draw.rectangle(
+                [dest_x, ul_y, dest_x + ul_w - 1, ul_y + ul_thickness - 1],
+                fill=text_color,
             )
-        else:
-            pad = 6
-            tmp = Image.new("RGBA", (raw_w + pad * 2, raw_h + pad * 2), (0, 0, 0, 0))
-            tmp_draw = ImageDraw.Draw(tmp)
-            _draw_text_with_spacing(
-                tmp_draw,
-                (pad - glyph_offset_x, pad - glyph_offset_y),
-                line.text,
-                font,
-                text_color,
-                char_spacing_px,
-            )
-            scaled_w = max(1, round(tmp.width * line.font_width_scale))
-            scaled = tmp.resize((scaled_w, tmp.height), Image.Resampling.LANCZOS)
-            offset_pad_x = round(pad * line.font_width_scale)
-            canvas.alpha_composite(scaled, (dest_x - offset_pad_x, dest_y - pad))
 
     def _render_barcode_zone(
         self,
