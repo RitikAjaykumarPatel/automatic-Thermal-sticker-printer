@@ -149,6 +149,9 @@ class SmartLabelController(QObject):
         prev = self.settings
         self.settings = new_settings
         self.auth_service.set_auto_lock_minutes(new_settings.security.auto_lock_minutes)
+        if self.auth_service.is_admin:
+            self.auth_service.touch_activity()
+            self.lock_countdown_updated.emit(self.auth_service.remaining_lock_seconds())
         self.settings_manager.save(new_settings)
 
         # Log concise non-secret change summary
@@ -334,6 +337,23 @@ class SmartLabelController(QObject):
             config=self.settings.layout,
         )
         return self.current_plan
+
+    def select_operator_printer(self, printer_name: str) -> None:
+        """Allow Operator to switch destination printer without changing Admin printer settings."""
+        prev_name = self.settings.printer.printer_name
+        clean_name = printer_name.strip()
+        if prev_name == clean_name:
+            return
+        self.settings.printer.printer_name = clean_name
+        self.settings_manager.save(self.settings)
+        self.audit_service.record(
+            action="Operator Printer Changed",
+            setting_name="printer.printer_name",
+            previous_value=prev_name or "(None)",
+            new_value=clean_name or "(None)",
+        )
+        self.audit_updated.emit()
+        self.settings_changed.emit()
 
     def require_admin_role(self, action: str) -> None:
         """Public helper for views to confirm role enforcement."""

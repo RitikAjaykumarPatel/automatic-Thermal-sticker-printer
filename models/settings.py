@@ -48,4 +48,3 @@ class AppSettings(BaseModel):
     warn_on_duplicate_item: bool = True
     auto_focus_search_input: bool = True
     clear_search_after_print: bool = False
-    default_quantity: int = Field(default=1, ge=1, le=10000)

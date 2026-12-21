@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -36,12 +37,13 @@ class PrinterSettingsView(QWidget):
         self._build_ui()
         self.refresh_printers()
         self._load_from_settings()
+        self._ctrl.settings_changed.connect(self._on_external_settings_changed)
 
     def _build_ui(self) -> None:
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         content = QWidget()
-        content.setStyleSheet("background: transparent;")
+        content.setObjectName("TransparentContainer")
         root = QVBoxLayout(content)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(14)
@@ -88,20 +90,26 @@ class PrinterSettingsView(QWidget):
         bc.addWidget(b_title)
 
         bform = QFormLayout()
-        bform.setSpacing(10)
+        bform.setHorizontalSpacing(14)
+        bform.setVerticalSpacing(10)
+        bform.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        bform.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         size_lbl = QLabel("100 × 60 mm (Landscape • Monochrome Black on White)")
-        size_lbl.setStyleSheet("font-weight: 600; color: #1A1B23;")
+        size_lbl.setStyleSheet("font-weight: 600; color: #1A1B23; background: transparent;")
 
         self._sensor_combo = QComboBox()
+        self._sensor_combo.setMinimumWidth(320)
         self._sensor_combo.addItem("Gap Sensor (Standard Die-Cut Labels)", MediaSensorType.GAP.value)
         self._sensor_combo.addItem("Black Mark Sensor", MediaSensorType.BLACK_MARK.value)
         self._sensor_combo.addItem("Continuous Media", MediaSensorType.CONTINUOUS.value)
 
         self._speed_spin = QSpinBox()
         self._speed_spin.setRange(1, 14)
+        self._speed_spin.setMinimumWidth(140)
 
         self._darkness_spin = QSpinBox()
         self._darkness_spin.setRange(0, 15)
+        self._darkness_spin.setMinimumWidth(140)
 
         self._confirm_chk = QCheckBox("Require explicit operator confirmation before printing")
         self._simulate_chk = QCheckBox("Allow offline Simulation Mode when no printer is attached")
@@ -149,42 +157,54 @@ class PrinterSettingsView(QWidget):
         ac.addLayout(adv_hdr)
 
         self._adv_panel = QWidget()
+        self._adv_panel.setObjectName("TransparentContainer")
         self._adv_panel.setVisible(False)
         ap = QVBoxLayout(self._adv_panel)
         ap.setContentsMargins(0, 8, 0, 0)
         ap.setSpacing(10)
 
         aform = QFormLayout()
-        aform.setSpacing(8)
+        aform.setHorizontalSpacing(14)
+        aform.setVerticalSpacing(10)
+        aform.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        aform.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self._backend_combo = QComboBox()
+        self._backend_combo.setMinimumWidth(340)
         self._backend_combo.addItem("Auto (TSPL2 for TSC, Windows Driver Fallback)", PrinterBackend.AUTO.value)
         self._backend_combo.addItem("TSPL2 Raw Spooler Commands", PrinterBackend.TSPL.value)
         self._backend_combo.addItem("Windows Printer Driver", PrinterBackend.WINDOWS_DRIVER.value)
 
         self._dpi_combo = QComboBox()
+        self._dpi_combo.setMinimumWidth(340)
         self._dpi_combo.addItem("203 DPI (8 dots/mm — TSC TTP-244 Pro)", 203)
         self._dpi_combo.addItem("300 DPI (11.8 dots/mm)", 300)
 
         self._width_spin = QDoubleSpinBox()
         self._width_spin.setRange(20.0, 200.0)
         self._width_spin.setSuffix(" mm")
+        self._width_spin.setMinimumWidth(140)
         self._height_spin = QDoubleSpinBox()
         self._height_spin.setRange(15.0, 200.0)
         self._height_spin.setSuffix(" mm")
+        self._height_spin.setMinimumWidth(140)
         self._gap_spin = QDoubleSpinBox()
         self._gap_spin.setRange(0.0, 20.0)
         self._gap_spin.setSuffix(" mm")
+        self._gap_spin.setMinimumWidth(140)
         self._bline_spin = QDoubleSpinBox()
         self._bline_spin.setRange(0.0, 20.0)
         self._bline_spin.setSuffix(" mm")
+        self._bline_spin.setMinimumWidth(140)
         self._off_x_spin = QDoubleSpinBox()
         self._off_x_spin.setRange(-20.0, 20.0)
         self._off_x_spin.setSingleStep(0.5)
         self._off_x_spin.setSuffix(" mm")
+        self._off_x_spin.setMinimumWidth(140)
         self._off_y_spin = QDoubleSpinBox()
         self._off_y_spin.setRange(-20.0, 20.0)
         self._off_y_spin.setSingleStep(0.5)
         self._off_y_spin.setSuffix(" mm")
+        self._off_y_spin.setMinimumWidth(140)
 
         aform.addRow("Printing Backend:", self._backend_combo)
         aform.addRow("Resolution:", self._dpi_combo)
@@ -255,6 +275,10 @@ class PrinterSettingsView(QWidget):
             f"Driver: {info.driver_name or 'N/A'}  •  Port: {info.port or 'N/A'}  •  "
             f"TSC Detected: {'Yes' if info.likely_tsc else 'No (Driver Fallback Ready)'}"
         )
+
+    def _on_external_settings_changed(self) -> None:
+        self.refresh_printers()
+        self._load_from_settings()
 
     def _load_from_settings(self) -> None:
         p = self._ctrl.settings.printer

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -130,8 +131,11 @@ class StickerDesignerView(QWidget):
         tb.setContentsMargins(14, 10, 14, 10)
         tb.setSpacing(8)
 
-        tb.addWidget(QLabel("Sample:"))
+        sample_lbl = QLabel("SAMPLE:")
+        sample_lbl.setObjectName("FieldLabel")
+        tb.addWidget(sample_lbl)
         self._sample_combo = QComboBox()
+        self._sample_combo.setMinimumWidth(240)
         self._sample_combo.addItem("Active Product (or 3-Line Sample)", "active_3")
         self._sample_combo.addItem("6-Line Full Sample", "sample_6")
         self._sample_combo.addItem("No-Barcode Full-Width Sample", "sample_no_bc")
@@ -157,8 +161,8 @@ class StickerDesignerView(QWidget):
         split.setSpacing(16)
 
         self._tabs = QTabWidget()
-        self._tabs.setMinimumWidth(420)
-        self._tabs.setMaximumWidth(500)
+        self._tabs.setMinimumWidth(435)
+        self._tabs.setMaximumWidth(520)
 
         self._tabs.addTab(self._build_header_tab(), "Header Zone")
         self._tabs.addTab(self._build_body_tab(), "Body Zone")
@@ -175,10 +179,14 @@ class StickerDesignerView(QWidget):
         root.addLayout(split, stretch=1)
 
     def _wrap_scroll(self, form: QFormLayout) -> QScrollArea:
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        w.setObjectName("TransparentContainer")
         layout = QVBoxLayout(w)
         layout.setContentsMargins(14, 14, 14, 14)
         layout.addLayout(form)
@@ -321,7 +329,7 @@ class StickerDesignerView(QWidget):
         self._bc_policy.addItem("Block Printing If Missing/Invalid", MissingBarcodePolicy.BLOCK_PRINT.value)
 
         source_lbl = QLabel("Barcode Master Mapping (Authoritative)")
-        source_lbl.setStyleSheet("font-weight: 700; color: #0037B0;")
+        source_lbl.setStyleSheet("font-weight: 700; color: #0037B0; background: transparent;")
 
         f.addRow("", self._bc_enabled)
         f.addRow("Data Source:", source_lbl)
@@ -473,6 +481,9 @@ class StickerDesignerView(QWidget):
         d.header_height_mm = float(self._hdr_height.value())
         d.header_font_family = self._hdr_font.currentText()
         d.header_auto_fit = self._hdr_auto_fit.isChecked()
+        d.body_auto_fit = self._body_auto_fit.isChecked()
+        if d.header_auto_fit and d.body_auto_fit:
+            d.manual_override_active = False
         d.header_bold = self._hdr_bold.isChecked()
         d.header_alignment = TextAlignment(self._hdr_halign.currentData())
         d.header_vertical_alignment = VerticalAlignment(self._hdr_valign.currentData())

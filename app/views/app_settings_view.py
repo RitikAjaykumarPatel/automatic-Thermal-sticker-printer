@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QIntValidator
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -20,7 +21,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -57,7 +57,7 @@ class AppSettingsView(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         content = QWidget()
-        content.setStyleSheet("background: transparent;")
+        content.setObjectName("TransparentContainer")
         root = QVBoxLayout(content)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(14)
@@ -74,21 +74,32 @@ class AppSettingsView(QWidget):
         pc.addWidget(t)
 
         form = QFormLayout()
-        form.setSpacing(10)
-        self._default_qty_spin = QSpinBox()
-        self._default_qty_spin.setRange(1, 10000)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
-        self._auto_lock_spin = QSpinBox()
-        self._auto_lock_spin.setRange(1, 120)
-        self._auto_lock_spin.setSuffix(" minutes")
+        self._auto_lock_input = QLineEdit()
+        self._auto_lock_input.setValidator(QIntValidator(1, 120, self))
+        self._auto_lock_input.setMaxLength(3)
+        self._auto_lock_input.setMaximumWidth(80)
+        self._auto_lock_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._auto_lock_input.setPlaceholderText("1–120")
+
+        timeout_row = QHBoxLayout()
+        timeout_row.setSpacing(8)
+        timeout_row.addWidget(self._auto_lock_input)
+        timeout_unit_lbl = QLabel("minutes")
+        timeout_unit_lbl.setStyleSheet("font-weight: 500; background: transparent;")
+        timeout_row.addWidget(timeout_unit_lbl)
+        timeout_row.addStretch(1)
 
         self._dup_warn_chk = QCheckBox("Warn operator when duplicate Item Nos. exist")
         self._auto_focus_chk = QCheckBox("Auto-focus search input on launch")
         self._clear_after_print_chk = QCheckBox("Clear search automatically after successful print")
         self._allow_op_history_chk = QCheckBox("Allow Operators to view Print History")
 
-        form.addRow("Default Print Quantity:", self._default_qty_spin)
-        form.addRow("Admin Auto-Lock Timeout:", self._auto_lock_spin)
+        form.addRow("Admin Auto-Lock Timeout:", timeout_row)
         form.addRow("", self._dup_warn_chk)
         form.addRow("", self._auto_focus_chk)
         form.addRow("", self._clear_after_print_chk)
@@ -116,7 +127,10 @@ class AppSettingsView(QWidget):
         pwl.addWidget(pwt)
 
         pw_form = QFormLayout()
-        pw_form.setSpacing(8)
+        pw_form.setHorizontalSpacing(14)
+        pw_form.setVerticalSpacing(10)
+        pw_form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        pw_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self._curr_pw = QLineEdit()
         self._curr_pw.setEchoMode(QLineEdit.EchoMode.Password)
         self._new_pw1 = QLineEdit()
@@ -148,6 +162,7 @@ class AppSettingsView(QWidget):
         at = QLabel("Administrator Audit Log (Secrets Redacted)")
         at.setObjectName("SectionTitle")
         self._audit_search = QLineEdit()
+        self._audit_search.setMinimumWidth(220)
         self._audit_search.setPlaceholderText("Filter audit events...")
         self._audit_search.textChanged.connect(self.refresh_audit_log)
         self._audit_refresh_btn = QPushButton("Refresh")
@@ -163,14 +178,18 @@ class AppSettingsView(QWidget):
             ["Timestamp", "Action", "Setting", "Previous → New", "Details"]
         )
         self._audit_table.setMinimumHeight(180)
+        self._audit_table.setAlternatingRowColors(True)
         self._audit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._audit_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._audit_table.verticalHeader().setVisible(False)
+        self._audit_table.verticalHeader().setDefaultSectionSize(32)
         ah = self._audit_table.horizontalHeader()
         ah.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         ah.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         ah.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         ah.setSectionResizeMode(3, QHeaderView.ResizeMode.Interactive)
         ah.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self._audit_table.setColumnWidth(3, 180)
         al.addWidget(self._audit_table)
         root.addWidget(audit_card)
 
@@ -196,6 +215,10 @@ class AppSettingsView(QWidget):
         sc.addWidget(self._shortcut_info_lbl)
 
         sf = QFormLayout()
+        sf.setHorizontalSpacing(14)
+        sf.setVerticalSpacing(10)
+        sf.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        sf.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self._shortcut_exe_input = QLineEdit()
         self._shortcut_exe_input.setPlaceholderText("Default SmartLabel launch target")
         exe_btn = QPushButton("Browse...")
@@ -264,8 +287,7 @@ class AppSettingsView(QWidget):
 
     def _load_settings(self) -> None:
         s = self._ctrl.settings
-        self._default_qty_spin.setValue(s.default_quantity)
-        self._auto_lock_spin.setValue(s.security.auto_lock_minutes)
+        self._auto_lock_input.setText(str(s.security.auto_lock_minutes))
         self._dup_warn_chk.setChecked(s.warn_on_duplicate_item)
         self._auto_focus_chk.setChecked(s.auto_focus_search_input)
         self._clear_after_print_chk.setChecked(s.clear_search_after_print)
@@ -275,9 +297,27 @@ class AppSettingsView(QWidget):
         self._refresh_shortcut_status()
 
     def _save_settings(self) -> None:
+        raw_timeout = self._auto_lock_input.text().strip()
+        if not raw_timeout or not raw_timeout.isdigit():
+            QMessageBox.warning(
+                self,
+                "Invalid Auto-Lock Timeout",
+                "Enter a valid whole number between 1 and 120 minutes.",
+            )
+            self._auto_lock_input.setFocus()
+            return
+        timeout_minutes = int(raw_timeout)
+        if timeout_minutes < 1 or timeout_minutes > 120:
+            QMessageBox.warning(
+                self,
+                "Invalid Auto-Lock Timeout",
+                "Admin Auto-Lock Timeout must be between 1 and 120 minutes.",
+            )
+            self._auto_lock_input.setFocus()
+            return
+
         s = self._ctrl.settings.model_copy(deep=True)
-        s.default_quantity = int(self._default_qty_spin.value())
-        s.security.auto_lock_minutes = int(self._auto_lock_spin.value())
+        s.security.auto_lock_minutes = timeout_minutes
         s.warn_on_duplicate_item = self._dup_warn_chk.isChecked()
         s.auto_focus_search_input = self._auto_focus_chk.isChecked()
         s.clear_search_after_print = self._clear_after_print_chk.isChecked()

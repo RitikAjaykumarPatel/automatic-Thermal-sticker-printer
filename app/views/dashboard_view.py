@@ -7,6 +7,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -37,35 +38,13 @@ class DashboardView(QWidget):
         self._ctrl = controller
         self._build_ui()
         self._bind_signals()
-        self._update_step_pills()
+        self._refresh_printers()
         self._update_print_button_state()
 
     def _build_ui(self) -> None:
         outer_root = QVBoxLayout(self)
         outer_root.setContentsMargins(20, 14, 20, 16)
         outer_root.setSpacing(12)
-
-        # Compact workflow step strip
-        steps_row = QHBoxLayout()
-        steps_row.setSpacing(6)
-        self._step_pills: list[StatusBadge] = []
-        step_labels = [
-            "1. Item No. / Name",
-            "2. Verify Product",
-            "3. Verify Sticker",
-            "4. Quantity",
-            "5. Print",
-        ]
-        for idx, text in enumerate(step_labels):
-            pill = StatusBadge(text, "info" if idx == 0 else "neutral")
-            self._step_pills.append(pill)
-            steps_row.addWidget(pill)
-            if idx < len(step_labels) - 1:
-                arrow = QLabel("→")
-                arrow.setStyleSheet("color: #94A3B8; font-weight: 700; background: transparent;")
-                steps_row.addWidget(arrow)
-        steps_row.addStretch(1)
-        outer_root.addLayout(steps_row)
 
         # Main two-column layout
         outer = QHBoxLayout()
@@ -78,7 +57,7 @@ class DashboardView(QWidget):
         left_scroll.setMaximumWidth(510)
 
         left_container = QWidget()
-        left_container.setStyleSheet("background: transparent;")
+        left_container.setObjectName("TransparentContainer")
         left_layout = QVBoxLayout(left_container)
         left_layout.setContentsMargins(0, 0, 4, 0)
         left_layout.setSpacing(14)
@@ -208,6 +187,32 @@ class DashboardView(QWidget):
         s3_title.setObjectName("SectionTitle")
         s3.addWidget(s3_title)
 
+        # Destination printer selection (Operator-safe: no Admin printer settings exposed)
+        pr_hdr = QHBoxLayout()
+        pr_hdr.setSpacing(8)
+        pr_lbl = QLabel("DESTINATION PRINTER")
+        pr_lbl.setObjectName("FieldLabel")
+        self._printer_status_badge = StatusBadge("Checking...", "neutral")
+        pr_hdr.addWidget(pr_lbl)
+        pr_hdr.addStretch(1)
+        pr_hdr.addWidget(self._printer_status_badge)
+        s3.addLayout(pr_hdr)
+
+        pr_row = QHBoxLayout()
+        pr_row.setSpacing(8)
+        self._printer_combo = QComboBox()
+        self._printer_combo.setToolTip("Select destination Windows printer for print jobs.")
+        self._refresh_printers_btn = QPushButton("Refresh")
+        self._refresh_printers_btn.setToolTip("Re-scan available Windows printers")
+        pr_row.addWidget(self._printer_combo, stretch=1)
+        pr_row.addWidget(self._refresh_printers_btn)
+        s3.addLayout(pr_row)
+
+        self._printer_status_msg = QLabel("")
+        self._printer_status_msg.setWordWrap(True)
+        self._printer_status_msg.setVisible(False)
+        s3.addWidget(self._printer_status_msg)
+
         qty_row = QHBoxLayout()
         qty_row.setSpacing(12)
         qty_col = QVBoxLayout()
@@ -217,7 +222,7 @@ class DashboardView(QWidget):
         self._qty_spin = QSpinBox()
         self._qty_spin.setObjectName("QuantityInput")
         self._qty_spin.setRange(1, 10000)
-        self._qty_spin.setValue(self._ctrl.settings.default_quantity)
+        self._qty_spin.setValue(1)
         self._qty_spin.setMinimumWidth(115)
         qty_col.addWidget(lbl_qty)
         qty_col.addWidget(self._qty_spin)
@@ -255,11 +260,13 @@ class DashboardView(QWidget):
         self._clear_btn.clicked.connect(self._on_clear)
         self._browse_btn.clicked.connect(self._on_browse_catalog)
         self._qty_spin.valueChanged.connect(self._update_print_button_state)
+        self._printer_combo.activated.connect(self._on_operator_printer_selected)
+        self._refresh_printers_btn.clicked.connect(self._refresh_printers)
         self._print_btn.clicked.connect(self._on_print_clicked)
 
         self._ctrl.product_updated.connect(self._refresh_product_ui)
         self._ctrl.layout_changed.connect(self._refresh_preview_only)
-        self._ctrl.settings_changed.connect(self._refresh_preview_only)
+        self._ctrl.settings_changed.connect(self._on_settings_changed)
 
     def focus_search_input(self) -> None:
         self._search_input.setFocus()
@@ -359,7 +366,6 @@ class DashboardView(QWidget):
             ph.setObjectName("PageSubtitle")
             self._lines_container.addWidget(ph)
             self._preview_widget.set_plan(None)
-            self._update_step_pills()
             self._update_print_button_state()
             return
 
@@ -375,7 +381,6 @@ class DashboardView(QWidget):
             ph.setObjectName("PageSubtitle")
             self._lines_container.addWidget(ph)
             self._preview_widget.set_plan(None)
-            self._update_step_pills()
             self._update_print_button_state()
             return
 
@@ -415,7 +420,7 @@ class DashboardView(QWidget):
 
         if not product.populated_lines:
             empty_lbl = QLabel("All sticker lines (Line 1–Line 6) are empty.")
-            empty_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600;")
+            empty_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600; background: transparent;")
             self._lines_container.addWidget(empty_lbl)
         else:
             for sline in product.populated_lines:
@@ -436,8 +441,89 @@ class DashboardView(QWidget):
                 self._lines_container.addWidget(row_frame)
 
         self._preview_widget.set_plan(plan, barcode_config=bc_cfg)
-        self._update_step_pills()
         self._update_print_button_state()
+
+    def _on_settings_changed(self) -> None:
+        self._refresh_printers()
+        self._refresh_preview_only()
+
+    def _refresh_printers(self) -> None:
+        configured = (self._ctrl.settings.printer.printer_name or "").strip()
+        discovered = self._ctrl.printer_manager.discover_printers()
+
+        self._printer_combo.blockSignals(True)
+        try:
+            self._printer_combo.clear()
+            self._printer_combo.addItem("— Select Windows Printer —", "")
+            found_configured = False
+            for info in discovered:
+                tag = " [TSC]" if info.likely_tsc else ""
+                self._printer_combo.addItem(f"{info.name}{tag} ({info.status_text})", info.name)
+                if configured and info.name == configured:
+                    found_configured = True
+
+            if configured and not found_configured:
+                # Keep the configured printer selected without silently switching
+                self._printer_combo.addItem(f"{configured} (Unavailable / Disconnected)", configured)
+
+            if configured:
+                idx = self._printer_combo.findData(configured)
+                if idx >= 0:
+                    self._printer_combo.setCurrentIndex(idx)
+            else:
+                self._printer_combo.setCurrentIndex(0)
+        finally:
+            self._printer_combo.blockSignals(False)
+
+        self._update_printer_status_ui(configured, discovered)
+
+    def _update_printer_status_ui(self, printer_name: str, discovered: Optional[list] = None) -> None:
+        p_cfg = self._ctrl.settings.printer
+        if not printer_name:
+            if p_cfg.simulate_if_no_printer:
+                self._printer_status_badge.set_status("Simulation Mode", "warning")
+                self._printer_status_msg.setVisible(False)
+            else:
+                self._printer_status_badge.set_status("No Printer", "warning")
+                self._printer_status_msg.setText("No printer selected. Choose an available Windows printer above.")
+                self._printer_status_msg.setStyleSheet(
+                    "background-color: #FEF3C7; color: #78350F; border: 1px solid #F59E0B; "
+                    "border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 600;"
+                )
+                self._printer_status_msg.setVisible(True)
+            return
+
+        printers = discovered if discovered is not None else self._ctrl.printer_manager.discover_printers()
+        info = next((p for p in printers if p.name == printer_name), None)
+        if info is None:
+            self._printer_status_badge.set_status("Unavailable", "error")
+            self._printer_status_msg.setText(
+                f"Selected printer '{printer_name}' is unavailable or disconnected. "
+                "Check the connection or select another printer."
+            )
+            self._printer_status_msg.setStyleSheet(
+                "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; "
+                "border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 600;"
+            )
+            self._printer_status_msg.setVisible(True)
+        elif not info.is_online:
+            self._printer_status_badge.set_status(info.status_text, "error")
+            self._printer_status_msg.setText(
+                f"Selected printer '{printer_name}' is currently {info.status_text}. "
+                "Check power, cable, and label media."
+            )
+            self._printer_status_msg.setStyleSheet(
+                "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; "
+                "border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 600;"
+            )
+            self._printer_status_msg.setVisible(True)
+        else:
+            self._printer_status_badge.set_status("Ready", "success")
+            self._printer_status_msg.setVisible(False)
+
+    def _on_operator_printer_selected(self) -> None:
+        selected = str(self._printer_combo.currentData() or "")
+        self._ctrl.select_operator_printer(selected)
 
     def _refresh_preview_only(self) -> None:
         self._preview_widget.set_plan(
@@ -445,18 +531,6 @@ class DashboardView(QWidget):
             barcode_config=self._ctrl.settings.layout.barcode,
         )
         self._update_print_button_state()
-
-    def _update_step_pills(self) -> None:
-        has_product = self._ctrl.current_product is not None
-        for idx, pill in enumerate(self._step_pills):
-            if not has_product:
-                pill.set_status(pill.text(), "info" if idx == 0 else "neutral")
-            elif idx in (0, 1):
-                pill.set_status(pill.text(), "success")
-            elif idx in (2, 3):
-                pill.set_status(pill.text(), "info")
-            else:
-                pill.set_status(pill.text(), "neutral")
 
     def _update_print_button_state(self) -> None:
         qty = self._qty_spin.value()

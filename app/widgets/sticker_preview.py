@@ -62,10 +62,10 @@ class StickerPreviewWidget(QFrame):
         title.setObjectName("SectionTitle")
         subtitle = QLabel("Exact print proportions • Monochrome black on white • 3-zone dynamic layout")
         subtitle.setObjectName("PageSubtitle")
+        subtitle.setWordWrap(True)
         title_box.addWidget(title)
         title_box.addWidget(subtitle)
-        top.addLayout(title_box)
-        top.addStretch(1)
+        top.addLayout(title_box, stretch=1)
 
         self._format_badge = StatusBadge("Idle", "neutral")
         top.addWidget(self._format_badge)
@@ -80,6 +80,7 @@ class StickerPreviewWidget(QFrame):
         zoom_label.setObjectName("FieldLabel")
         top.addWidget(zoom_label)
         self._zoom_combo = QComboBox()
+        self._zoom_combo.setMinimumWidth(92)
         for label, val in self._ZOOM_LEVELS:
             self._zoom_combo.addItem(label, val)
         self._zoom_combo.setCurrentIndex(1)
@@ -113,7 +114,7 @@ class StickerPreviewWidget(QFrame):
         )
 
         canvas_container = QWidget()
-        canvas_container.setStyleSheet("background-color: transparent;")
+        canvas_container.setObjectName("TransparentContainer")
         canvas_layout = QVBoxLayout(canvas_container)
         canvas_layout.setContentsMargins(20, 20, 20, 20)
         canvas_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -127,7 +128,7 @@ class StickerPreviewWidget(QFrame):
         self._image_label = QLabel("Search an Item No. or Product Name to preview sticker")
         self._image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._image_label.setFixedSize(500, 300)
-        self._image_label.setStyleSheet("color: #64748B; font-size: 13px; border: none;")
+        self._image_label.setStyleSheet("color: #475569; font-size: 13px; border: none; background: transparent;")
         frame_layout.addWidget(self._image_label)
 
         canvas_layout.addWidget(self._sticker_frame)

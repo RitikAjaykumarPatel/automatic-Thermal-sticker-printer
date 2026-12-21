@@ -49,7 +49,7 @@ class BarcodeSettingsView(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         content = QWidget()
-        content.setStyleSheet("background: transparent;")
+        content.setObjectName("TransparentContainer")
         root = QHBoxLayout(content)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(16)
@@ -73,11 +73,14 @@ class BarcodeSettingsView(QWidget):
         cc.addWidget(sub)
 
         form = QFormLayout()
-        form.setSpacing(10)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self._enabled_chk = QCheckBox("Enable barcode printing in Zone 3")
         self._src_lbl = QLabel("Barcode Master mapping (Read-Only)")
-        self._src_lbl.setStyleSheet("font-weight: 700; color: #0037B0;")
+        self._src_lbl.setStyleSheet("font-weight: 700; color: #0037B0; background: transparent;")
 
         self._format_combo = QComboBox()
         self._format_combo.addItem("Code 128", BarcodeFormat.CODE128.value)
@@ -120,7 +123,7 @@ class BarcodeSettingsView(QWidget):
         form.addRow("Zone 3 Width:", self._zone_w)
         form.addRow("Gap from Zone 2:", self._gap_mm)
         form.addRow("Quiet Zone:", self._quiet_mm)
-        form.addRow("Module Width (Bar Resolution):", self._mod_w)
+        form.addRow("Module Width:", self._mod_w)
         form.addRow("Side Margin:", self._margin_side)
         form.addRow("Top/Bottom Margin:", self._margin_tb)
         form.addRow("", self._hri_chk)
@@ -162,7 +165,7 @@ class BarcodeSettingsView(QWidget):
         self._preview_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._preview_lbl.setMinimumSize(280, 320)
         self._preview_lbl.setStyleSheet(
-            "background-color: #FFFFFF; border: 1.5px solid #CBD5E1; border-radius: 10px;"
+            "background-color: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px;"
         )
         pc.addWidget(self._preview_lbl, stretch=1)
 

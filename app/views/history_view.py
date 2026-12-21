@@ -52,6 +52,7 @@ class PrintHistoryView(QWidget):
         self._search_input.textChanged.connect(self.refresh_table)
 
         self._status_combo = QComboBox()
+        self._status_combo.setMinimumWidth(145)
         self._status_combo.addItem("All Statuses", None)
         self._status_combo.addItem("SUCCESS", PrintStatus.SUCCESS)
         self._status_combo.addItem("FAILED", PrintStatus.FAILED)
@@ -65,8 +66,10 @@ class PrintHistoryView(QWidget):
         self._reprint_btn.setObjectName("PrimaryButton")
         self._reprint_btn.clicked.connect(self._on_reprint_clicked)
 
+        status_lbl = QLabel("STATUS:")
+        status_lbl.setObjectName("FieldLabel")
         bar.addWidget(self._search_input, stretch=1)
-        bar.addWidget(QLabel("Status:"))
+        bar.addWidget(status_lbl)
         bar.addWidget(self._status_combo)
         bar.addWidget(self._refresh_btn)
         bar.addWidget(self._reprint_btn)
@@ -93,10 +96,12 @@ class PrintHistoryView(QWidget):
         )
         self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.setAlternatingRowColors(True)
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
+        self._table.verticalHeader().setDefaultSectionSize(34)
         tc.addWidget(self._table)
         root.addWidget(table_card, stretch=1)
 

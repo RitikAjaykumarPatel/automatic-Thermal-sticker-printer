@@ -8,12 +8,15 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from models.layout import TextAlignment
+
 
 class StickerLine(BaseModel):
     """Represents a single populated sticker line preserving its original slot (1..6)."""
 
     line_number: int = Field(..., ge=1, le=6)
     text: str = Field(..., min_length=1)
+    alignment: Optional[TextAlignment] = None
 
 
 class ProductRecord(BaseModel):

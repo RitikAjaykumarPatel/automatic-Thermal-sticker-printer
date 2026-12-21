@@ -343,7 +343,12 @@ class LayoutService:
 
         box_x = config.header_margin_x_mm
         box_y = config.header_margin_y_mm
-        text_x = self._compute_aligned_x(box_x, avail_w, w_mm, config.header_alignment) + offset.dx_mm
+        eff_alignment = (
+            line.alignment
+            if (config.header_auto_fit and line.alignment is not None)
+            else config.header_alignment
+        )
+        text_x = self._compute_aligned_x(box_x, avail_w, w_mm, eff_alignment) + offset.dx_mm
         if config.header_vertical_alignment == VerticalAlignment.TOP:
             text_y = box_y + offset.dy_mm
         elif config.header_vertical_alignment == VerticalAlignment.BOTTOM:
@@ -368,7 +373,7 @@ class LayoutService:
             char_spacing_mm=config.char_spacing_mm,
             measured_width_mm=round(w_mm, 2),
             measured_height_mm=round(g_h_mm, 2),
-            alignment=config.header_alignment,
+            alignment=eff_alignment,
             text_color_hex="#000000",
             bold=config.header_bold,
             overflows=overflows,
@@ -478,7 +483,12 @@ class LayoutService:
         for idx, (line, metrics) in enumerate(zip(lines, line_metrics), start=1):
             font_h, width_scale, w_mm, g_h_mm, _ = metrics
             offset = config.line_offsets.get(idx, LineOffset(slot_index=idx))
-            text_x = self._compute_aligned_x(box_x, avail_w, w_mm, config.body_alignment) + offset.dx_mm
+            eff_alignment = (
+                line.alignment
+                if (config.body_auto_fit and line.alignment is not None)
+                else config.body_alignment
+            )
+            text_x = self._compute_aligned_x(box_x, avail_w, w_mm, eff_alignment) + offset.dx_mm
             text_y = cursor_y + offset.dy_mm
 
             horiz_overflow = w_mm > avail_w + 0.35
@@ -516,7 +526,7 @@ class LayoutService:
                     char_spacing_mm=config.char_spacing_mm,
                     measured_width_mm=round(w_mm, 2),
                     measured_height_mm=round(g_h_mm, 2),
-                    alignment=config.body_alignment,
+                    alignment=eff_alignment,
                     text_color_hex="#000000",
                     bold=config.body_bold,
                     overflows=overflows,

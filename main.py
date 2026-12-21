@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.main_window import SmartLabelMainWindow
 from app.state import SmartLabelController
+from app.theme import apply_theme
 from config.constants import APP_NAME, APP_USER_MODEL_ID, get_app_icon_path
 from config.logging_config import setup_logging
 
@@ -35,6 +36,7 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")
+    apply_theme(app)
 
     controller = SmartLabelController()
     custom_icon = (

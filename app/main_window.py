@@ -8,6 +8,7 @@ from typing import Optional
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QCloseEvent, QIcon
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.state import SmartLabelController
-from app.theme import build_stylesheet
+from app.theme import apply_theme, build_stylesheet
 from app.views import (
     AppSettingsView,
     BarcodeSettingsView,
@@ -61,6 +62,9 @@ class SmartLabelMainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1360, 860)
         self.setMinimumSize(1080, 700)
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_theme(app)
         self.setStyleSheet(build_stylesheet())
 
         self._nav_buttons: dict[str, QPushButton] = {}
@@ -145,18 +149,38 @@ class SmartLabelMainWindow(QMainWindow):
             self._stack.addWidget(v)
 
         last_group = ""
+        self._admin_lock_icon_btn: Optional[QPushButton] = None
         for idx, (key, title, icon_kind, _, admin_only, group) in enumerate(self._NAV_ITEMS):
             if group != last_group:
                 if last_group:
                     sb.addSpacing(8)
-                g_lbl = QLabel(group)
-                g_lbl.setObjectName("NavGroupHeader")
-                sb.addWidget(g_lbl)
+                if group == "ADMINISTRATION":
+                    hdr_row = QHBoxLayout()
+                    hdr_row.setContentsMargins(0, 0, 4, 0)
+                    hdr_row.setSpacing(4)
+                    g_lbl = QLabel(group)
+                    g_lbl.setObjectName("NavGroupHeader")
+                    hdr_row.addWidget(g_lbl)
+                    hdr_row.addStretch(1)
+
+                    self._admin_lock_icon_btn = QPushButton()
+                    self._admin_lock_icon_btn.setObjectName("AdminHeadingLockButton")
+                    self._admin_lock_icon_btn.setFixedSize(26, 26)
+                    self._admin_lock_icon_btn.setIconSize(QSize(16, 16))
+                    self._admin_lock_icon_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                    self._admin_lock_icon_btn.clicked.connect(self._on_admin_button_clicked)
+                    hdr_row.addWidget(self._admin_lock_icon_btn)
+                    sb.addLayout(hdr_row)
+                else:
+                    g_lbl = QLabel(group)
+                    g_lbl.setObjectName("NavGroupHeader")
+                    sb.addWidget(g_lbl)
                 last_group = group
 
-            btn = QPushButton(f"  {title}")
+            btn = QPushButton(f"  {title.replace('&', '&&')}")
             btn.setObjectName("NavButton")
             btn.setCheckable(True)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setIcon(make_nav_icon(icon_kind))
             btn.setIconSize(QSize(18, 18))
             btn.setProperty("admin_only", admin_only)
@@ -189,6 +213,7 @@ class SmartLabelMainWindow(QMainWindow):
         top_bar.setObjectName("TopHeader")
         tb = QHBoxLayout(top_bar)
         tb.setContentsMargins(22, 12, 22, 12)
+        tb.setSpacing(8)
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
         self._page_title = QLabel(self._NAV_ITEMS[0][1])
@@ -308,12 +333,19 @@ class SmartLabelMainWindow(QMainWindow):
         self._admin_action_btn.style().unpolish(self._admin_action_btn)
         self._admin_action_btn.style().polish(self._admin_action_btn)
 
-        for key, btn in self._nav_buttons.items():
-            base = str(btn.property("base_title"))
-            if btn.property("admin_only") and not is_admin:
-                btn.setText(f"  {base}  [Lock]")
+        for _key, btn in self._nav_buttons.items():
+            base = str(btn.property("base_title")).replace("&", "&&")
+            btn.setText(f"  {base}")
+
+        if self._admin_lock_icon_btn is not None:
+            if is_admin:
+                self._admin_lock_icon_btn.setIcon(make_nav_icon("unlock", "#15803D", size=16))
+                self._admin_lock_icon_btn.setToolTip("Lock Administration")
+                self._admin_lock_icon_btn.setAccessibleName("Lock Administration")
             else:
-                btn.setText(f"  {base}")
+                self._admin_lock_icon_btn.setIcon(make_nav_icon("lock", "#334155", size=16))
+                self._admin_lock_icon_btn.setToolTip("Unlock Administration")
+                self._admin_lock_icon_btn.setAccessibleName("Unlock Administration")
 
     def _update_header_badges(self) -> None:
         if self._ctrl.excel_data_stale_or_failed:

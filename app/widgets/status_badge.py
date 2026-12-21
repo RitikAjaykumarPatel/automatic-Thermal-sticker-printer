@@ -10,11 +10,11 @@ class StatusBadge(QLabel):
     """Compact semantic status pill (neutral, success, warning, error, info)."""
 
     _STYLES = {
-        "neutral": ("#F1F5F9", "#475569", "#CBD5E1"),
-        "success": ("#DCFCE7", "#15803D", "#86EFAC"),
-        "warning": ("#FEF3C7", "#B45309", "#FCD34D"),
-        "error": ("#FEE2E2", "#DC2626", "#FCA5A5"),
-        "info": ("#EFF6FF", "#1D4ED8", "#BFDBFE"),
+        "neutral": ("#E2E8F0", "#1E293B", "#CBD5E1"),
+        "success": ("#DCFCE7", "#14532D", "#86EFAC"),
+        "warning": ("#FEF3C7", "#78350F", "#F59E0B"),
+        "error": ("#FEE2E2", "#991B1B", "#FCA5A5"),
+        "info": ("#DBEAFE", "#1E3A8A", "#93C5FD"),
     }
 
     def __init__(self, text: str = "", variant: str = "neutral") -> None:

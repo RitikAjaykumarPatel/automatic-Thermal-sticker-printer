@@ -44,8 +44,14 @@ def make_nav_icon(kind: str, color: str = "#434655", size: int = 18) -> QIcon:
         painter.drawLine(QPointF(9, 5.5), QPointF(9, 9.2))
         painter.drawLine(QPointF(9, 9.2), QPointF(11.8, 10.8))
     elif kind == "lock":
-        painter.drawRoundedRect(QRectF(4, 8, 10, 7.2), 1.5, 1.5)
+        painter.drawRoundedRect(QRectF(4, 8.2, 10, 7.0), 1.5, 1.5)
         painter.drawArc(QRectF(6, 3, 6, 8), 0, 180 * 16)
+        painter.drawLine(QPointF(6, 7), QPointF(6, 8.2))
+        painter.drawLine(QPointF(12, 7), QPointF(12, 8.2))
+    elif kind == "unlock":
+        painter.drawRoundedRect(QRectF(3.5, 8.2, 10, 7.0), 1.5, 1.5)
+        painter.drawArc(QRectF(8.0, 2.5, 6, 7.5), 0, 175 * 16)
+        painter.drawLine(QPointF(8.0, 6.2), QPointF(8.0, 8.2))
     elif kind == "shield" or kind == "settings":
         painter.drawPolygon([
             QPointF(9, 2.2),

@@ -69,7 +69,7 @@ class AdminSetupDialog(QDialog):
         root.addWidget(self._pw2)
 
         self._error_lbl = QLabel("")
-        self._error_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600;")
+        self._error_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600; background: transparent;")
         self._error_lbl.setWordWrap(True)
         self._error_lbl.setVisible(False)
         root.addWidget(self._error_lbl)
@@ -141,7 +141,7 @@ class AdminLoginDialog(QDialog):
         root.addWidget(self._pw_input)
 
         self._error_lbl = QLabel("")
-        self._error_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600;")
+        self._error_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600; background: transparent;")
         self._error_lbl.setVisible(False)
         root.addWidget(self._error_lbl)
 
@@ -197,10 +197,12 @@ class ProductSelectionDialog(QDialog):
 
         self._table = QTableWidget(len(self._matches), 4)
         self._table.setHorizontalHeaderLabels(["Item No.", "Product Name", "Barcode No.", "Lines"])
+        self._table.setAlternatingRowColors(True)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._table.verticalHeader().setVisible(False)
+        self._table.verticalHeader().setDefaultSectionSize(32)
         h = self._table.horizontalHeader()
         h.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         h.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)

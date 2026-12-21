@@ -16,7 +16,7 @@ from zipfile import BadZipFile
 
 import openpyxl
 from openpyxl.cell.cell import Cell
-from openpyxl.utils import column_index_from_string
+from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 
 from config.constants import (
@@ -29,7 +29,7 @@ from config.constants import (
 )
 from data_sources.base import BaseDataSource, ConnectionTestResult
 from models.exceptions import ExcelReloadError, WorkbookLoadError, WorkbookLockedError
-from models.layout import BarcodeFormat
+from models.layout import BarcodeFormat, TextAlignment
 from models.product import (
     ExcelValidationReport,
     LookupResult,
@@ -174,6 +174,62 @@ def _is_formula_cell(cell: Optional[Cell]) -> bool:
     return isinstance(cell.value, str) and cell.value.lstrip().startswith("=")
 
 
+def _parse_horizontal_alignment(horiz: object) -> Optional[TextAlignment]:
+    if not isinstance(horiz, str):
+        return None
+    key = horiz.strip().lower()
+    if key == "left":
+        return TextAlignment.LEFT
+    if key == "center":
+        return TextAlignment.CENTER
+    if key == "right":
+        return TextAlignment.RIGHT
+    return None
+
+
+def _read_cell_alignment(
+    cell: Optional[Cell],
+    ws: Optional[Any] = None,
+    row_num: Optional[int] = None,
+    col_idx: Optional[int] = None,
+) -> Optional[TextAlignment]:
+    """Read explicit horizontal alignment (left/center/right) from cell, row, or column."""
+    if cell is not None:
+        align_obj = getattr(cell, "alignment", None)
+        parsed = _parse_horizontal_alignment(getattr(align_obj, "horizontal", None))
+        if parsed is not None:
+            return parsed
+
+    if ws is not None and row_num is not None:
+        row_dims = getattr(ws, "row_dimensions", None)
+        if row_dims and row_num in row_dims:
+            parsed = _parse_horizontal_alignment(getattr(getattr(row_dims[row_num], "alignment", None), "horizontal", None))
+            if parsed is not None:
+                return parsed
+
+    if ws is not None and col_idx is not None:
+        col_dims = getattr(ws, "column_dimensions", None)
+        if col_dims:
+            col_num = col_idx + 1
+            col_letter = get_column_letter(col_num)
+            if col_letter in col_dims:
+                parsed = _parse_horizontal_alignment(
+                    getattr(getattr(col_dims[col_letter], "alignment", None), "horizontal", None)
+                )
+                if parsed is not None:
+                    return parsed
+            for dim in col_dims.values():
+                d_min = getattr(dim, "min", None)
+                d_max = getattr(dim, "max", None)
+                if d_min is not None and d_max is not None and d_min <= col_num <= d_max:
+                    parsed = _parse_horizontal_alignment(
+                        getattr(getattr(dim, "alignment", None), "horizontal", None)
+                    )
+                    if parsed is not None:
+                        return parsed
+    return None
+
+
 class ExcelDataSource(BaseDataSource):
     """Reads Product Master + Barcode Master from an Excel workbook without modifying it."""
 
@@ -229,7 +285,7 @@ class ExcelDataSource(BaseDataSource):
             try:
                 wb_values = openpyxl.load_workbook(
                     filename=io.BytesIO(raw_bytes),
-                    read_only=True,
+                    read_only=False,
                     data_only=True,
                 )
                 wb_formulas = openpyxl.load_workbook(
@@ -553,10 +609,18 @@ class ExcelDataSource(BaseDataSource):
                         return None
                     return _format_cell_value(val_row[idx])
 
+                def get_field_alignment(field_name: str) -> Optional[TextAlignment]:
+                    idx = prod_col.get(field_name)
+                    if idx is None:
+                        return None
+                    cell = val_row[idx] if idx < len(val_row) else None
+                    return _read_cell_alignment(cell, ws=ws_prod_val, row_num=row_num, col_idx=idx)
+
                 product_name = get_field("product_name") or ""
                 raw_lines = [get_field(f"line_{i}") for i in range(1, 7)]
+                raw_alignments = [get_field_alignment(f"line_{i}") for i in range(1, 7)]
                 populated = [
-                    StickerLine(line_number=i + 1, text=txt)
+                    StickerLine(line_number=i + 1, text=txt, alignment=raw_alignments[i])
                     for i, txt in enumerate(raw_lines)
                     if txt
                 ]

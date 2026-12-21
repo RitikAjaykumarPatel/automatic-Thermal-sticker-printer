@@ -180,3 +180,51 @@ def test_barcode_service_rejects_invalid_data() -> None:
     bs = BarcodeService()
     with pytest.raises(Exception):
         bs.render_barcode_image("bad_ean", BarcodeConfig(format=BarcodeFormat.EAN13), 120, 200, 8.0)
+
+
+def test_excel_cell_alignment_per_line_in_auto_fit(tmp_path: Path) -> None:
+    import openpyxl
+    from openpyxl.styles import Alignment
+
+    from data_sources.excel_source import ExcelDataSource
+    from models.layout import TextAlignment
+    from models.settings import ExcelConfig
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Product Master"
+    ws.append(["Item No.", "Product Name", "Line 1", "Line 2", "Line 3", "Line 4", "Line 5", "Line 6"])
+    ws.append(["01001", "Aligned Item", "HEADER", "LEFT LINE", "RIGHT LINE", "CENTER LINE", "FALLBACK LINE", ""])
+
+    ws["C2"].alignment = Alignment(horizontal="right")
+    ws.column_dimensions["D"].alignment = Alignment(horizontal="left")
+    ws["E2"].alignment = Alignment(horizontal="right")
+    ws["F2"].alignment = Alignment(horizontal="center")
+    # G2 has no explicit alignment -> should use fallback body_alignment
+
+    wb_path = tmp_path / "aligned.xlsx"
+    wb.save(wb_path)
+
+    src = ExcelDataSource(ExcelConfig(workbook_path=str(wb_path)))
+    report = src.reload_and_validate()
+    assert report.ok
+    res = src.search("01001")
+    assert res.found and res.product is not None
+
+    cfg = LayoutConfig(
+        header_auto_fit=True,
+        body_auto_fit=True,
+        header_alignment=TextAlignment.CENTER,
+        body_alignment=TextAlignment.LEFT,
+    )
+    plan = LayoutService().compute_layout(res.product, cfg)
+    by_line = {line.source_line_number: line for line in plan.lines}
+
+    assert by_line[1].alignment == TextAlignment.RIGHT
+    assert by_line[2].alignment == TextAlignment.LEFT
+    assert by_line[3].alignment == TextAlignment.RIGHT
+    assert by_line[4].alignment == TextAlignment.CENTER
+    assert by_line[5].alignment == TextAlignment.LEFT  # fallback
+
+    # Verify x positions reflect left vs right vs center
+    assert by_line[2].text_x_mm < by_line[4].text_x_mm < by_line[3].text_x_mm
