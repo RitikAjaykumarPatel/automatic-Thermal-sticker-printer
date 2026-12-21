@@ -1,4 +1,4 @@
-"""SQLite Print History view with search, filtering, and confirmed reprinting."""
+"""SQLite Print History view with search, status filtering, and confirmed reprint."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from models.print_job import PrintHistoryEntry, PrintStatus
 
 
 class PrintHistoryView(QWidget):
-    """Searchable and filterable history of all sticker print operations."""
+    """Searchable history of print jobs including migrated legacy records."""
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -41,7 +41,6 @@ class PrintHistoryView(QWidget):
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(14)
 
-        # Filter bar card
         bar_card = QFrame()
         bar_card.setObjectName("Card")
         bar = QHBoxLayout(bar_card)
@@ -49,7 +48,7 @@ class PrintHistoryView(QWidget):
         bar.setSpacing(10)
 
         self._search_input = QLineEdit()
-        self._search_input.setPlaceholderText("Search Plan No., Product Name, Sticker Code, or Printer...")
+        self._search_input.setPlaceholderText("Search Item No., Product Name, Barcode No., or Printer...")
         self._search_input.textChanged.connect(self.refresh_table)
 
         self._status_combo = QComboBox()
@@ -59,27 +58,20 @@ class PrintHistoryView(QWidget):
         self._status_combo.addItem("CANCELLED", PrintStatus.CANCELLED)
         self._status_combo.currentIndexChanged.connect(self.refresh_table)
 
-        self._source_combo = QComboBox()
-        self._source_combo.addItems(["All", "Excel", "eCCOUNT ERP", "Mock ERP (eCCOUNT Simulator)"])
-        self._source_combo.currentIndexChanged.connect(self.refresh_table)
+        self._refresh_btn = QPushButton("Refresh")
+        self._refresh_btn.clicked.connect(self.refresh_table)
 
         self._reprint_btn = QPushButton("Confirmed Reprint...")
         self._reprint_btn.setObjectName("PrimaryButton")
         self._reprint_btn.clicked.connect(self._on_reprint_clicked)
 
-        self._refresh_btn = QPushButton("Refresh")
-        self._refresh_btn.clicked.connect(self.refresh_table)
-
         bar.addWidget(self._search_input, stretch=1)
         bar.addWidget(QLabel("Status:"))
         bar.addWidget(self._status_combo)
-        bar.addWidget(QLabel("Source:"))
-        bar.addWidget(self._source_combo)
         bar.addWidget(self._refresh_btn)
         bar.addWidget(self._reprint_btn)
         root.addWidget(bar_card)
 
-        # Table card
         table_card = QFrame()
         table_card.setObjectName("Card")
         tc = QVBoxLayout(table_card)
@@ -89,12 +81,12 @@ class PrintHistoryView(QWidget):
         self._table.setHorizontalHeaderLabels(
             [
                 "Date & Time",
-                "Plan No.",
+                "Item No.",
                 "Product Name",
-                "Code",
+                "Barcode No.",
                 "Qty",
                 "Printer",
-                "Data Source",
+                "Source",
                 "Status",
                 "Error / Details",
             ]
@@ -104,23 +96,25 @@ class PrintHistoryView(QWidget):
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._table.verticalHeader().setVisible(False)
         tc.addWidget(self._table)
         root.addWidget(table_card, stretch=1)
 
     def refresh_table(self) -> None:
         status_val = self._status_combo.currentData()
-        source_val = self._source_combo.currentText()
         self._entries = self._ctrl.history_service.query_history(
             search_text=self._search_input.text(),
             status_filter=status_val,
-            source_filter=source_val,
         )
         self._table.setRowCount(len(self._entries))
         for row, entry in enumerate(self._entries):
             self._table.setItem(row, 0, QTableWidgetItem(entry.printed_at.strftime("%Y-%m-%d %H:%M:%S")))
-            self._table.setItem(row, 1, QTableWidgetItem(entry.plan_no))
+            item_label = entry.item_no
+            if entry.legacy_plan_no and entry.legacy_plan_no != entry.item_no:
+                item_label += f" (legacy: {entry.legacy_plan_no})"
+            self._table.setItem(row, 1, QTableWidgetItem(item_label))
             self._table.setItem(row, 2, QTableWidgetItem(entry.product_name))
-            self._table.setItem(row, 3, QTableWidgetItem(entry.sticker_code))
+            self._table.setItem(row, 3, QTableWidgetItem(entry.barcode_no or "—"))
 
             qty_item = QTableWidgetItem(str(entry.quantity))
             qty_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -133,16 +127,19 @@ class PrintHistoryView(QWidget):
             status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             if entry.status == PrintStatus.SUCCESS:
                 status_item.setBackground(QColor("#DCFCE7"))
-                status_item.setForeground(QColor("#15803D"))
+                status_item.setForeground(QColor("#14532D"))
             elif entry.status == PrintStatus.FAILED:
-                status_item.setBackground(QColor("#FEE2E2"))
-                status_item.setForeground(QColor("#DC2626"))
+                status_item.setBackground(QColor("#FFDAD6"))
+                status_item.setForeground(QColor("#93000A"))
             else:
                 status_item.setBackground(QColor("#FEF3C7"))
-                status_item.setForeground(QColor("#B45309"))
+                status_item.setForeground(QColor("#78350F"))
             self._table.setItem(row, 7, status_item)
 
-            self._table.setItem(row, 8, QTableWidgetItem(entry.error_details or ""))
+            details = entry.error_details or ""
+            if entry.legacy_plan_no and not details:
+                details = "Migrated from v1 history"
+            self._table.setItem(row, 8, QTableWidgetItem(details))
 
         self._table.resizeColumnsToContents()
 
@@ -161,19 +158,13 @@ class PrintHistoryView(QWidget):
             self,
             "Confirm Reprint Load",
             f"{warning_prefix}"
-            f"Load Plan No. '{entry.plan_no}' ({entry.product_name}) with quantity {entry.quantity} "
-            "into the Operator Dashboard to verify preview and print?",
+            f"Load Item No. '{entry.item_no}' ({entry.product_name}) with quantity {entry.quantity} "
+            "into Print Stickers to verify preview and print?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
         if confirm != QMessageBox.StandardButton.Yes:
             return
-
-        # Emit navigation and let MainWindow route Plan No + Quantity into Dashboard
-        self.parent_reprint_callback(entry.plan_no, entry.quantity)
-
-    def parent_reprint_callback(self, plan_no: str, quantity: int) -> None:
-        # Overridden or connected via MainWindow
         main_win = self.window()
         if hasattr(main_win, "open_dashboard_for_reprint"):
-            main_win.open_dashboard_for_reprint(plan_no, quantity)  # type: ignore[attr-defined]
+            main_win.open_dashboard_for_reprint(entry.item_no, entry.quantity)  # type: ignore[attr-defined]

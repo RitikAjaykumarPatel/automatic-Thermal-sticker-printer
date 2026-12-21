@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -83,11 +84,28 @@ def render_app_icon_image(size: int = 256) -> Image.Image:
     return canvas
 
 
-def create_app_icon(output_path: Optional[Path] = None, overwrite: bool = True) -> Path:
-    """Create the multi-resolution SmartLabel .ico file if needed and return its path."""
+def create_app_icon(
+    output_path: Optional[Path] = None,
+    overwrite: bool = True,
+    source_image: Optional[Path] = None,
+) -> Path:
+    """Create or install the multi-resolution SmartLabel .ico file and return its path."""
     target = Path(output_path) if output_path else DEFAULT_ICON_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists() and not overwrite:
+    if target.exists() and not overwrite and source_image is None:
+        return target
+
+    if source_image is not None:
+        src = Path(source_image).resolve()
+        if not src.is_file():
+            raise FileNotFoundError(f"Source icon/image not found: {src}")
+        if src.suffix.lower() == ".ico":
+            if src != target.resolve():
+                shutil.copy2(src, target)
+            return target
+        with Image.open(src) as img:
+            rgba = img.convert("RGBA")
+            rgba.save(target, format="ICO", sizes=ICON_SIZES)
         return target
 
     base = render_app_icon_image(256)
@@ -96,15 +114,25 @@ def create_app_icon(output_path: Optional[Path] = None, overwrite: bool = True) 
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate SmartLabel Windows .ico asset.")
+    parser = argparse.ArgumentParser(description="Generate or install SmartLabel Windows .ico asset.")
     parser.add_argument("--output", type=Path, default=None, help="Output .ico file path.")
+    parser.add_argument(
+        "--source",
+        type=Path,
+        default=None,
+        help="Optional custom .ico, .png, or .jpg image to convert/install as the app icon.",
+    )
     parser.add_argument(
         "--no-overwrite",
         action="store_true",
         help="Do not overwrite an existing icon file.",
     )
     args = parser.parse_args()
-    path = create_app_icon(output_path=args.output, overwrite=not args.no_overwrite)
+    path = create_app_icon(
+        output_path=args.output,
+        overwrite=not args.no_overwrite,
+        source_image=args.source,
+    )
     print(f"Generated app icon at: {path}")
     return 0
 

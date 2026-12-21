@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 import ctypes
 import logging
 import sys
@@ -34,11 +35,17 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setStyle("Fusion")
-    icon_path = get_app_icon_path()
+
+    controller = SmartLabelController()
+    custom_icon = (
+        Path(controller.settings.shortcut_icon_path)
+        if controller.settings.shortcut_icon_path
+        else None
+    )
+    icon_path = custom_icon if (custom_icon and custom_icon.is_file()) else get_app_icon_path()
     if icon_path.is_file():
         app.setWindowIcon(QIcon(str(icon_path)))
 
-    controller = SmartLabelController()
     window = SmartLabelMainWindow(controller=controller)
     window.show()
     return app.exec()

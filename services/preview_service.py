@@ -1,4 +1,4 @@
-"""Unified sticker rendering service shared by Live Preview and Thermal Printing."""
+"""Unified three-zone monochrome sticker renderer for Preview and Printing."""
 
 from __future__ import annotations
 
@@ -7,9 +7,13 @@ from typing import Optional
 from PIL import Image, ImageDraw
 from PySide6.QtGui import QImage, QPixmap
 
-from models.layout import RenderedLineLayout, StickerLayoutPlan
-from models.printer import MonochromePrintMode
-from services.layout_service import load_pil_font
+from models.layout import (
+    BarcodeConfig,
+    BarcodeLayoutZone,
+    RenderedLineLayout,
+    StickerLayoutPlan,
+)
+from services.barcode_service import BarcodeService
 
 
 def _draw_text_with_spacing(
@@ -44,16 +48,22 @@ def _draw_justified_text(
     if len(words) < 2:
         return False
 
+    line_bbox = font.getbbox(text)  # type: ignore[attr-defined]
+    line_offset_y = line_bbox[1]
+    pad_y = 5
+    line_h = max(1, (line_bbox[3] - line_bbox[1]) + pad_y * 2)
+
     word_images: list[Image.Image] = []
     for word in words:
         bbox = font.getbbox(word)  # type: ignore[attr-defined]
         raw_width = max(float(bbox[2] - bbox[0]), float(font.getlength(word)))  # type: ignore[attr-defined]
         raw_width += max(0, len(word) - 1) * char_spacing_px
-        temp = Image.new("RGBA", (max(1, int(raw_width + 10)), max(1, bbox[3] - bbox[1] + 10)))
+        temp_h = max(line_h, (bbox[3] - line_offset_y) + pad_y * 2)
+        temp = Image.new("RGBA", (max(1, int(raw_width + 10)), max(1, int(temp_h))))
         temp_draw = ImageDraw.Draw(temp)
         _draw_text_with_spacing(
             temp_draw,
-            (5 - bbox[0], 5 - bbox[1]),
+            (5 - bbox[0], pad_y - line_offset_y),
             word,
             font,
             fill,
@@ -62,7 +72,7 @@ def _draw_justified_text(
         bounds = temp.getbbox()
         if bounds is None:
             continue
-        word_img = temp.crop(bounds)
+        word_img = temp.crop((bounds[0], 0, bounds[2], temp.height))
         scaled_width = max(1, round(word_img.width * width_scale))
         if scaled_width != word_img.width:
             word_img = word_img.resize((scaled_width, word_img.height), Image.Resampling.LANCZOS)
@@ -76,46 +86,75 @@ def _draw_justified_text(
     base_space = max(0.0, float(font.getlength(" ")) * width_scale + char_spacing_px * width_scale)  # type: ignore[attr-defined]
     gap = max(base_space, (target_width_px - words_width) / (len(word_images) - 1))
     for index, word_img in enumerate(word_images):
-        canvas.alpha_composite(word_img, (round(x), y))
+        canvas.alpha_composite(word_img, (round(x), y - pad_y))
         x += word_img.width
         if index < len(word_images) - 1:
             x += gap
     return True
 
 
+def _draw_dashed_rect(
+    draw: ImageDraw.ImageDraw,
+    rect: tuple[int, int, int, int],
+    color: str,
+    dash: int = 5,
+    gap: int = 4,
+    width: int = 1,
+) -> None:
+    x0, y0, x1, y1 = rect
+    for x in range(x0, x1, dash + gap):
+        draw.line([(x, y0), (min(x + dash, x1), y0)], fill=color, width=width)
+        draw.line([(x, y1), (min(x + dash, x1), y1)], fill=color, width=width)
+    for y in range(y0, y1, dash + gap):
+        draw.line([(x0, y), (x0, min(y + dash, y1))], fill=color, width=width)
+        draw.line([(x1, y), (x1, min(y + dash, y1))], fill=color, width=width)
+
+
 class PreviewService:
-    """Renders StickerLayoutPlan into exact-proportion PIL images and Qt pixmaps."""
+    """Single rendering pipeline shared by Designer Preview, Operator Preview, and Printing."""
+
+    def __init__(self, barcode_service: Optional[BarcodeService] = None) -> None:
+        self._barcode_service = barcode_service or BarcodeService()
 
     def render_sticker_image(
         self,
         plan: StickerLayoutPlan,
         px_per_mm: float = 8.0,
         show_guides: bool = False,
-        monochrome_mode: Optional[MonochromePrintMode] = None,
+        for_thermal_print: bool = False,
+        barcode_config: Optional[BarcodeConfig] = None,
     ) -> Image.Image:
-        """Render the 100x60 mm sticker using exact coordinates from StickerLayoutPlan."""
+        """Render exact 100 x 60 mm monochrome white-background / black-ink sticker."""
         width_px = max(1, round(plan.sticker_width_mm * px_per_mm))
         height_px = max(1, round(plan.sticker_height_mm * px_per_mm))
         header_h_px = round(plan.header_height_mm * px_per_mm)
 
+        # Pure white background across all 3 zones (strictly monochrome black text on white)
         img = Image.new("RGBA", (width_px, height_px), "#FFFFFF")
         draw = ImageDraw.Draw(img)
 
-        # Zone A background
-        if monochrome_mode is None:
-            header_fill = plan.header_bg_hex
-        elif monochrome_mode == MonochromePrintMode.FULL_THERMAL_WITH_BANNER:
-            header_fill = "#000000"
-        else:
-            # Pre-printed coloured stock: background is already coloured on physical label
-            header_fill = "#FFFFFF"
+        # Optional subtle zone guides (NEVER drawn during physical printing)
+        if show_guides and not for_thermal_print:
+            _draw_dashed_rect(draw, (1, 1, width_px - 2, max(2, header_h_px - 2)), "#2563EB")
+            b_x0 = round(plan.body_x_mm * px_per_mm) + 1
+            b_y0 = round(plan.body_top_mm * px_per_mm) + 2
+            b_x1 = round((plan.body_x_mm + plan.body_width_mm) * px_per_mm) - 2
+            b_y1 = height_px - 2
+            _draw_dashed_rect(draw, (b_x0, b_y0, b_x1, b_y1), "#64748B")
+            if plan.barcode_zone and plan.barcode_zone.active:
+                bz = plan.barcode_zone
+                z_x0 = round(bz.zone_x_mm * px_per_mm) + 1
+                z_y0 = round(bz.zone_y_mm * px_per_mm) + 2
+                z_x1 = round((bz.zone_x_mm + bz.zone_width_mm) * px_per_mm) - 2
+                z_y1 = round((bz.zone_y_mm + bz.zone_height_mm) * px_per_mm) - 2
+                guide_col = "#1D4ED8" if bz.fits_safely else "#DC2626"
+                _draw_dashed_rect(draw, (z_x0, z_y0, z_x1, z_y1), guide_col)
 
-        draw.rectangle([0, 0, width_px - 1, max(0, header_h_px - 1)], fill=header_fill)
-
-        if show_guides:
-            # Subtle zone separator and safe-margin guides for Sticker Designer mode
+        # Subtle horizontal divider rule between Zone 1 and Zone 2 in preview mode only
+        if show_guides and not for_thermal_print:
             draw.line([(0, header_h_px), (width_px, header_h_px)], fill="#94A3B8", width=1)
 
+        # Render Zone 1 (Header) and Zone 2 (Body) text lines
         for line in plan.lines:
             self._render_line(
                 canvas=img,
@@ -123,11 +162,19 @@ class PreviewService:
                 plan=plan,
                 line=line,
                 px_per_mm=px_per_mm,
-                show_guides=show_guides,
-                monochrome_mode=monochrome_mode,
+                show_guides=(show_guides and not for_thermal_print),
             )
 
-        if monochrome_mode is not None:
+        # Render Zone 3 (Barcode) ONLY if active
+        if plan.barcode_zone and plan.barcode_zone.active:
+            self._render_barcode_zone(
+                canvas=img,
+                zone=plan.barcode_zone,
+                px_per_mm=px_per_mm,
+                barcode_config=barcode_config,
+            )
+
+        if for_thermal_print:
             return img.convert("L")
         return img.convert("RGB")
 
@@ -139,8 +186,9 @@ class PreviewService:
         line: RenderedLineLayout,
         px_per_mm: float,
         show_guides: bool,
-        monochrome_mode: Optional[MonochromePrintMode],
     ) -> None:
+        from services.layout_service import load_pil_font
+
         if show_guides:
             bx0 = round(line.box_x_mm * px_per_mm)
             by0 = round(line.box_y_mm * px_per_mm)
@@ -149,19 +197,9 @@ class PreviewService:
             guide_col = "#EF4444" if line.overflows else "#CBD5E1"
             draw.rectangle([bx0, by0, bx1, by1], outline=guide_col, width=1)
 
-        if monochrome_mode is None:
-            text_color = line.text_color_hex
-        elif line.zone == "header":
-            text_color = (
-                "#FFFFFF"
-                if monochrome_mode == MonochromePrintMode.FULL_THERMAL_WITH_BANNER
-                else "#000000"
-            )
-        else:
-            text_color = "#000000"
-
+        text_color = "#000000"
         size_px = max(6, round(line.font_height_mm * px_per_mm))
-        font = load_pil_font(plan.font_family, line.bold, size_px)
+        font = load_pil_font(line.font_family or plan.font_family, line.bold, size_px)
         char_spacing_px = line.char_spacing_mm * px_per_mm
 
         bbox = font.getbbox(line.text)
@@ -222,14 +260,63 @@ class PreviewService:
             offset_pad_x = round(pad * line.font_width_scale)
             canvas.alpha_composite(scaled, (dest_x - offset_pad_x, dest_y - pad))
 
+    def _render_barcode_zone(
+        self,
+        canvas: Image.Image,
+        zone: BarcodeLayoutZone,
+        px_per_mm: float,
+        barcode_config: Optional[BarcodeConfig] = None,
+    ) -> None:
+        cfg = barcode_config or BarcodeConfig(
+            enabled=True,
+            format=zone.format,
+            rotation=zone.rotation,
+            position=zone.position,
+            zone_width_mm=zone.zone_width_mm,
+            quiet_zone_mm=zone.quiet_zone_mm,
+            show_human_readable=zone.show_human_readable,
+            module_width_mm=max(0.20, min(1.50, zone.module_width_mm)),
+        )
+        # Ensure we pass exact barcode rendering settings from zone
+        effective_cfg = cfg.model_copy(
+            update={
+                "format": zone.format,
+                "rotation": zone.rotation,
+                "position": zone.position,
+                "quiet_zone_mm": zone.quiet_zone_mm,
+                "show_human_readable": zone.show_human_readable,
+            }
+        )
+        target_w_px = max(16, round(zone.draw_width_mm * px_per_mm))
+        target_h_px = max(16, round(zone.draw_height_mm * px_per_mm))
+        bc_img = self._barcode_service.render_barcode_image(
+            data=zone.data,
+            config=effective_cfg,
+            target_width_px=target_w_px,
+            target_height_px=target_h_px,
+            px_per_mm=px_per_mm,
+        ).convert("RGBA")
+
+        # Center precisely within draw box inside Zone 3
+        paste_x = round(zone.draw_x_mm * px_per_mm) + max(0, (target_w_px - bc_img.width) // 2)
+        paste_y = round(zone.draw_y_mm * px_per_mm) + max(0, (target_h_px - bc_img.height) // 2)
+        canvas.alpha_composite(bc_img, (paste_x, paste_y))
+
     def render_qpixmap(
         self,
         plan: StickerLayoutPlan,
         px_per_mm: float = 8.0,
         show_guides: bool = False,
+        barcode_config: Optional[BarcodeConfig] = None,
     ) -> QPixmap:
         """Convert rendered PIL RGB image into a crisp QPixmap for PySide6."""
-        rgb = self.render_sticker_image(plan, px_per_mm=px_per_mm, show_guides=show_guides)
+        rgb = self.render_sticker_image(
+            plan,
+            px_per_mm=px_per_mm,
+            show_guides=show_guides,
+            for_thermal_print=False,
+            barcode_config=barcode_config,
+        )
         data = rgb.tobytes("raw", "RGB")
         qimg = QImage(data, rgb.width, rgb.height, rgb.width * 3, QImage.Format.Format_RGB888)
         return QPixmap.fromImage(qimg.copy())

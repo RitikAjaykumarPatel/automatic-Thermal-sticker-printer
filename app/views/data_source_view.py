@@ -1,48 +1,57 @@
-"""Data Source view: Excel Mode configuration + eCCOUNT ERP Mode setup."""
+"""Administrator Excel & Data Management view (two-sheet validation report)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Optional
 
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
-    QDoubleSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from app.state import SmartLabelController
 from app.widgets.status_badge import StatusBadge
-from config.constants import DEFAULT_COLUMN_HEADERS, LOGICAL_FIELDS
-from data_sources.erp_source import ERPDataSource
+from config.constants import (
+    BARCODE_LOGICAL_FIELDS,
+    DEFAULT_BARCODE_HEADERS,
+    DEFAULT_BARCODE_SHEET,
+    DEFAULT_PRODUCT_HEADERS,
+    DEFAULT_PRODUCT_SHEET,
+    PRODUCT_LOGICAL_FIELDS,
+)
 from data_sources.excel_source import ExcelDataSource
-from data_sources.mock_erp_source import MockERPDataSource
 from models.exceptions import SmartLabelError
-from models.settings import DataSourceMode, ERPAuthType
+from models.product import ExcelValidationReport, ValidationSeverity
 
 
 class DataSourceView(QWidget):
-    """Configure Excel workbook/worksheet/column mapping and eCCOUNT ERP adapter."""
+    """External Excel editing workflow + Product Master & Barcode Master validation."""
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._ctrl = controller
-        self._col_inputs: dict[str, QLineEdit] = {}
-        self._erp_field_inputs: dict[str, QLineEdit] = {}
+        self._prod_col_inputs: dict[str, QLineEdit] = {}
+        self._bc_col_inputs: dict[str, QLineEdit] = {}
         self._build_ui()
         self._load_from_settings()
+        if self._ctrl.last_validation_report is not None:
+            self._render_report(self._ctrl.last_validation_report)
 
     def _build_ui(self) -> None:
         scroll = QScrollArea()
@@ -53,349 +62,333 @@ class DataSourceView(QWidget):
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(16)
 
-        # Active mode selector card
-        mode_card = QFrame()
-        mode_card.setObjectName("Card")
-        mc = QHBoxLayout(mode_card)
-        mc.setContentsMargins(16, 14, 16, 14)
+        # Current Excel Workbook card (matches SmartLabel Industrial mockup)
+        wb_card = QFrame()
+        wb_card.setObjectName("Card")
+        wc = QVBoxLayout(wb_card)
+        wc.setContentsMargins(18, 16, 18, 16)
+        wc.setSpacing(14)
+
+        hdr = QHBoxLayout()
+        title_box = QVBoxLayout()
+        title_box.setSpacing(2)
+        t = QLabel("Current Excel Workbook")
+        t.setObjectName("SectionTitle")
+        sub = QLabel(
+            "Read-only connection. Edit and save in Microsoft Excel externally, then click Reload Excel Data."
+        )
+        sub.setObjectName("PageSubtitle")
+        title_box.addWidget(t)
+        title_box.addWidget(sub)
+        self._status_badge = StatusBadge("Not Loaded", "neutral")
+        hdr.addLayout(title_box)
+        hdr.addStretch(1)
+        hdr.addWidget(self._status_badge)
+        wc.addLayout(hdr)
+
+        # Summary inset panel
+        summary_box = QFrame()
+        summary_box.setObjectName("SubCard")
+        sg = QGridLayout(summary_box)
+        sg.setContentsMargins(16, 12, 16, 12)
+        sg.setHorizontalSpacing(24)
+        sg.setVerticalSpacing(4)
+
+        sg.addWidget(self._field_lbl("WORKBOOK FILE"), 0, 0)
+        sg.addWidget(self._field_lbl("PRODUCT / BARCODE SHEETS"), 0, 1)
+        sg.addWidget(self._field_lbl("LAST SUCCESSFUL RELOAD"), 0, 2)
+        sg.addWidget(self._field_lbl("BARCODE MATCHING"), 0, 3)
+
+        self._lbl_wb_name = QLabel("None selected")
+        self._lbl_wb_name.setObjectName("MonoValue")
+        self._lbl_sheets = QLabel("—")
+        self._lbl_sheets.setObjectName("MonoValue")
+        self._lbl_reload_time = QLabel("Never")
+        self._lbl_reload_time.setObjectName("MonoValue")
+        self._lbl_match_stats = QLabel("—")
+        self._lbl_match_stats.setObjectName("MonoValue")
+        sg.addWidget(self._lbl_wb_name, 1, 0)
+        sg.addWidget(self._lbl_sheets, 1, 1)
+        sg.addWidget(self._lbl_reload_time, 1, 2)
+        sg.addWidget(self._lbl_match_stats, 1, 3)
+        wc.addWidget(summary_box)
+
+        # Action button strip
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        self._reload_btn = QPushButton("Reload Excel Data")
+        self._reload_btn.setObjectName("PrimaryButton")
+        self._open_btn = QPushButton("Open Excel File")
+        self._browse_btn = QPushButton("Change Workbook...")
+        self._save_btn = QPushButton("Save Mapping & Reload")
+        btn_row.addWidget(self._reload_btn)
+        btn_row.addWidget(self._open_btn)
+        btn_row.addWidget(self._browse_btn)
+        btn_row.addWidget(self._save_btn)
+        btn_row.addStretch(1)
+        wc.addLayout(btn_row)
+        root.addWidget(wb_card)
+
+        # Workbook path & worksheet selectors + column mappings
+        map_card = QFrame()
+        map_card.setObjectName("Card")
+        mc = QVBoxLayout(map_card)
+        mc.setContentsMargins(18, 16, 18, 16)
         mc.setSpacing(12)
-        mc_title = QLabel("Active Data Source Mode")
-        mc_title.setObjectName("SectionTitle")
-        self._mode_combo = QComboBox()
-        self._mode_combo.addItem("Excel Workbook Mode (Offline / Local)", DataSourceMode.EXCEL.value)
-        self._mode_combo.addItem("Mock ERP Mode (eCCOUNT Simulator)", DataSourceMode.MOCK_ERP.value)
-        self._mode_combo.addItem("eCCOUNT ERP Mode (Local Office Server)", DataSourceMode.ERP.value)
-        self._active_status_badge = StatusBadge("Not Tested", "neutral")
-        self._apply_mode_btn = QPushButton("Save & Activate Selected Mode")
-        self._apply_mode_btn.setObjectName("PrimaryButton")
-        self._apply_mode_btn.clicked.connect(self._save_all_and_activate)
-        mc.addWidget(mc_title)
-        mc.addWidget(self._mode_combo, stretch=1)
-        mc.addWidget(self._active_status_badge)
-        mc.addWidget(self._apply_mode_btn)
-        root.addWidget(mode_card)
 
-        # EXCEL CONFIGURATION CARD
-        excel_card = QFrame()
-        excel_card.setObjectName("Card")
-        ex = QVBoxLayout(excel_card)
-        ex.setContentsMargins(16, 14, 16, 14)
-        ex.setSpacing(12)
+        mhdr = QHBoxLayout()
+        mt = QLabel("Worksheet & Column Mapping")
+        mt.setObjectName("SectionTitle")
+        self._reset_btn = QPushButton("Reset Defaults")
+        mhdr.addWidget(mt)
+        mhdr.addStretch(1)
+        mhdr.addWidget(self._reset_btn)
+        mc.addLayout(mhdr)
 
-        ex_hdr = QHBoxLayout()
-        ex_title = QLabel("Excel Mode Configuration (Read-Only, Never Modifies Source Workbook)")
-        ex_title.setObjectName("SectionTitle")
-        self._excel_test_btn = QPushButton("Test Excel Workbook")
-        self._excel_dup_btn = QPushButton("Scan Duplicate Plans")
-        ex_hdr.addWidget(ex_title)
-        ex_hdr.addStretch(1)
-        ex_hdr.addWidget(self._excel_dup_btn)
-        ex_hdr.addWidget(self._excel_test_btn)
-        ex.addLayout(ex_hdr)
-
-        wb_row = QHBoxLayout()
-        wb_row.setSpacing(8)
+        path_row = QHBoxLayout()
+        path_row.setSpacing(10)
         self._wb_path_input = QLineEdit()
-        self._wb_path_input.setPlaceholderText("Select an .xlsx or .xlsm product workbook...")
-        self._browse_wb_btn = QPushButton("Browse Workbook...")
-        self._sheet_combo = QComboBox()
-        self._sheet_combo.setMinimumWidth(180)
-        self._has_header_chk = QCheckBox("First row contains headers")
+        self._wb_path_input.setPlaceholderText("Select an .xlsx or .xlsm workbook...")
+        self._prod_sheet_combo = QComboBox()
+        self._prod_sheet_combo.setMinimumWidth(160)
+        self._prod_sheet_combo.setEditable(True)
+        self._bc_sheet_combo = QComboBox()
+        self._bc_sheet_combo.setMinimumWidth(160)
+        self._bc_sheet_combo.setEditable(True)
+        path_row.addWidget(QLabel("Path:"))
+        path_row.addWidget(self._wb_path_input, stretch=1)
+        path_row.addWidget(QLabel("Product Sheet:"))
+        path_row.addWidget(self._prod_sheet_combo)
+        path_row.addWidget(QLabel("Barcode Sheet:"))
+        path_row.addWidget(self._bc_sheet_combo)
+        mc.addLayout(path_row)
+
+        opts_row = QHBoxLayout()
+        self._has_header_chk = QCheckBox("First row contains column headers")
         self._has_header_chk.setChecked(True)
-        wb_row.addWidget(QLabel("Workbook:"))
-        wb_row.addWidget(self._wb_path_input, stretch=1)
-        wb_row.addWidget(self._browse_wb_btn)
-        wb_row.addWidget(QLabel("Worksheet:"))
-        wb_row.addWidget(self._sheet_combo)
-        wb_row.addWidget(self._has_header_chk)
-        ex.addLayout(wb_row)
+        self._unique_bc_chk = QCheckBox("Require unique Barcode No. per product")
+        self._unique_bc_chk.setChecked(True)
+        opts_row.addWidget(self._has_header_chk)
+        opts_row.addWidget(self._unique_bc_chk)
+        opts_row.addStretch(1)
+        mc.addLayout(opts_row)
 
-        # Column mapping grid
-        map_label = QLabel(
-            "Column Mapping (enter header name, column letter like 'A', or 1-based column number like '1'):"
-        )
-        map_label.setObjectName("PageSubtitle")
-        ex.addWidget(map_label)
-
-        map_grid = QGridLayout()
-        map_grid.setSpacing(8)
-        for idx, field in enumerate(LOGICAL_FIELDS):
-            row = idx // 3
-            col = (idx % 3) * 2
-            lbl = QLabel(f"{DEFAULT_COLUMN_HEADERS[field]}:")
-            lbl.setObjectName("FieldLabel")
-            inp = QLineEdit()
-            inp.setPlaceholderText(DEFAULT_COLUMN_HEADERS[field])
-            self._col_inputs[field] = inp
-            map_grid.addWidget(lbl, row, col)
-            map_grid.addWidget(inp, row, col + 1)
-        ex.addLayout(map_grid)
-
-        map_btns = QHBoxLayout()
-        self._detect_headers_btn = QPushButton("Inspect Worksheet Headers")
-        self._reset_mapping_btn = QPushButton("Reset Default Column Names")
-        self._excel_diag_label = QLabel("")
-        self._excel_diag_label.setObjectName("PageSubtitle")
-        self._excel_diag_label.setWordWrap(True)
-        map_btns.addWidget(self._detect_headers_btn)
-        map_btns.addWidget(self._reset_mapping_btn)
-        map_btns.addWidget(self._excel_diag_label, stretch=1)
-        ex.addLayout(map_btns)
-        root.addWidget(excel_card)
-
-        # eCCOUNT ERP CONFIGURATION CARD
-        erp_card = QFrame()
-        erp_card.setObjectName("Card")
-        er = QVBoxLayout(erp_card)
-        er.setContentsMargins(16, 14, 16, 14)
-        er.setSpacing(12)
-
-        erp_hdr = QHBoxLayout()
-        erp_title = QLabel("eCCOUNT ERP Integration (Local Office Server • Read-Only)")
-        erp_title.setObjectName("SectionTitle")
-        self._erp_test_btn = QPushButton("Test ERP Connection")
-        self._mock_test_btn = QPushButton("Test Mock ERP")
-        erp_hdr.addWidget(erp_title)
-        erp_hdr.addStretch(1)
-        erp_hdr.addWidget(self._mock_test_btn)
-        erp_hdr.addWidget(self._erp_test_btn)
-        er.addLayout(erp_hdr)
-
-        erp_note = QLabel(
-            "Configure eCCOUNT server URL, endpoints, authentication, and JSON field mappings once confirmed. "
-            "Excel Mode works completely offline without ERP."
-        )
-        erp_note.setObjectName("PageSubtitle")
-        erp_note.setWordWrap(True)
-        er.addWidget(erp_note)
-
-        form = QFormLayout()
-        form.setSpacing(8)
-        self._erp_url_input = QLineEdit()
-        self._erp_url_input.setPlaceholderText("e.g. http://192.168.1.50:8080 (when confirmed)")
-        self._erp_health_input = QLineEdit()
-        self._erp_health_input.setPlaceholderText("Health / Ping endpoint path (unconfigured until confirmed)")
-        self._erp_lookup_input = QLineEdit()
-        self._erp_lookup_input.setPlaceholderText("Plan lookup endpoint path, e.g. /api/.../{plan_no}")
-
-        self._erp_auth_combo = QComboBox()
-        self._erp_auth_combo.addItem("None", ERPAuthType.NONE.value)
-        self._erp_auth_combo.addItem("API Key Header", ERPAuthType.API_KEY.value)
-        self._erp_auth_combo.addItem("Bearer Token", ERPAuthType.BEARER_TOKEN.value)
-        self._erp_auth_combo.addItem("Basic Auth (Username / Password)", ERPAuthType.BASIC.value)
-
-        self._erp_header_input = QLineEdit()
-        self._erp_token_input = QLineEdit()
-        self._erp_token_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._erp_user_input = QLineEdit()
-        self._erp_pass_input = QLineEdit()
-        self._erp_pass_input.setEchoMode(QLineEdit.EchoMode.Password)
-        self._erp_timeout_spin = QDoubleSpinBox()
-        self._erp_timeout_spin.setRange(1.0, 60.0)
-        self._erp_timeout_spin.setSuffix(" sec")
-        self._erp_ssl_chk = QCheckBox("Verify TLS/SSL certificates")
-
-        form.addRow("Server URL:", self._erp_url_input)
-        form.addRow("Health Endpoint:", self._erp_health_input)
-        form.addRow("Plan Lookup Endpoint:", self._erp_lookup_input)
-        form.addRow("Authentication:", self._erp_auth_combo)
-        form.addRow("API Key Header:", self._erp_header_input)
-        form.addRow("API Key / Token:", self._erp_token_input)
-        form.addRow("Username:", self._erp_user_input)
-        form.addRow("Password:", self._erp_pass_input)
-        form.addRow("Timeout:", self._erp_timeout_spin)
-        form.addRow("", self._erp_ssl_chk)
-        er.addLayout(form)
-
-        # JSON response field mapping
-        erp_map_lbl = QLabel("eCCOUNT JSON Field Mapping (supports nested dot-paths like data.product_name):")
-        erp_map_lbl.setObjectName("FieldLabel")
-        er.addWidget(erp_map_lbl)
-
-        erp_grid = QGridLayout()
-        erp_grid.setSpacing(8)
-        erp_map_keys = [
-            ("plan_no_field", "Plan No. Key"),
-            ("product_name_field", "Product Name Key"),
-            ("sticker_code_field", "Sticker Code Key"),
-            ("line_1_field", "Line 1 Key"),
-            ("line_2_field", "Line 2 Key"),
-            ("line_3_field", "Line 3 Key"),
-            ("line_4_field", "Line 4 Key"),
-            ("line_5_field", "Line 5 Key"),
-            ("line_6_field", "Line 6 Key"),
-        ]
-        for idx, (attr, label) in enumerate(erp_map_keys):
+        # Product Master columns
+        mc.addWidget(self._field_lbl("PRODUCT MASTER COLUMNS"))
+        pm_grid = QGridLayout()
+        pm_grid.setSpacing(8)
+        for idx, field in enumerate(PRODUCT_LOGICAL_FIELDS):
             r = idx // 3
             c = (idx % 3) * 2
-            lbl = QLabel(f"{label}:")
+            lbl = QLabel(f"{DEFAULT_PRODUCT_HEADERS[field]}:")
             lbl.setObjectName("FieldLabel")
             inp = QLineEdit()
-            self._erp_field_inputs[attr] = inp
-            erp_grid.addWidget(lbl, r, c)
-            erp_grid.addWidget(inp, r, c + 1)
-        er.addLayout(erp_grid)
+            inp.setPlaceholderText(DEFAULT_PRODUCT_HEADERS[field])
+            self._prod_col_inputs[field] = inp
+            pm_grid.addWidget(lbl, r, c)
+            pm_grid.addWidget(inp, r, c + 1)
+        mc.addLayout(pm_grid)
 
-        self._erp_diag_label = QLabel("")
-        self._erp_diag_label.setObjectName("PageSubtitle")
-        self._erp_diag_label.setWordWrap(True)
-        er.addWidget(self._erp_diag_label)
-        root.addWidget(erp_card)
+        # Barcode Master columns
+        mc.addWidget(self._field_lbl("BARCODE MASTER COLUMNS (AUTHORITATIVE SOURCE)"))
+        bc_grid = QGridLayout()
+        bc_grid.setSpacing(8)
+        for idx, field in enumerate(BARCODE_LOGICAL_FIELDS):
+            lbl = QLabel(f"{DEFAULT_BARCODE_HEADERS[field]}:")
+            lbl.setObjectName("FieldLabel")
+            inp = QLineEdit()
+            inp.setPlaceholderText(DEFAULT_BARCODE_HEADERS[field])
+            self._bc_col_inputs[field] = inp
+            bc_grid.addWidget(lbl, 0, idx * 2)
+            bc_grid.addWidget(inp, 0, idx * 2 + 1)
+        mc.addLayout(bc_grid)
+        root.addWidget(map_card)
 
-        root.addStretch(1)
+        # Validation Report card
+        val_card = QFrame()
+        val_card.setObjectName("Card")
+        vc = QVBoxLayout(val_card)
+        vc.setContentsMargins(18, 16, 18, 16)
+        vc.setSpacing(10)
+
+        vhdr = QHBoxLayout()
+        vt = QLabel("Workbook Validation Report")
+        vt.setObjectName("SectionTitle")
+        self._val_summary_badge = StatusBadge("No Report", "neutral")
+        vhdr.addWidget(vt)
+        vhdr.addStretch(1)
+        vhdr.addWidget(self._val_summary_badge)
+        vc.addLayout(vhdr)
+
+        self._val_table = QTableWidget(0, 5)
+        self._val_table.setHorizontalHeaderLabels(["Severity", "Sheet", "Item No.", "Row", "Details"])
+        self._val_table.setMinimumHeight(210)
+        self._val_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._val_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._val_table.verticalHeader().setVisible(False)
+        vh = self._val_table.horizontalHeader()
+        vh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        vh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        vh.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        vh.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        vh.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        vc.addWidget(self._val_table)
+        root.addWidget(val_card)
+
         scroll.setWidget(content)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scroll)
 
-        # Wire events
-        self._browse_wb_btn.clicked.connect(self._browse_workbook)
-        self._excel_test_btn.clicked.connect(self._test_excel)
-        self._excel_dup_btn.clicked.connect(self._scan_duplicates)
-        self._detect_headers_btn.clicked.connect(self._inspect_headers)
-        self._reset_mapping_btn.clicked.connect(self._reset_column_mapping)
-        self._erp_test_btn.clicked.connect(self._test_erp)
-        self._mock_test_btn.clicked.connect(self._test_mock_erp)
+        self._browse_btn.clicked.connect(self._browse_workbook)
+        self._open_btn.clicked.connect(self._open_excel)
+        self._reload_btn.clicked.connect(self._reload_excel)
+        self._save_btn.clicked.connect(self._save_and_reload)
+        self._reset_btn.clicked.connect(self._reset_defaults)
+
+    @staticmethod
+    def _field_lbl(text: str) -> QLabel:
+        lbl = QLabel(text)
+        lbl.setObjectName("FieldLabel")
+        return lbl
 
     def _load_from_settings(self) -> None:
-        s = self._ctrl.settings
-        idx = self._mode_combo.findData(s.active_data_source.value)
-        if idx >= 0:
-            self._mode_combo.setCurrentIndex(idx)
+        ex = self._ctrl.settings.excel
+        self._wb_path_input.setText(ex.workbook_path)
+        self._lbl_wb_name.setText(Path(ex.workbook_path).name if ex.workbook_path else "None selected")
+        self._lbl_reload_time.setText(ex.last_successful_reload or "Never")
+        self._has_header_chk.setChecked(ex.has_header_row)
+        self._unique_bc_chk.setChecked(ex.enforce_unique_barcodes)
+        self._populate_sheets(ex.workbook_path, ex.product_sheet_name, ex.barcode_sheet_name)
+        for field, inp in self._prod_col_inputs.items():
+            inp.setText(ex.product_column_mapping.get(field, DEFAULT_PRODUCT_HEADERS[field]))
+        for field, inp in self._bc_col_inputs.items():
+            inp.setText(ex.barcode_column_mapping.get(field, DEFAULT_BARCODE_HEADERS[field]))
 
-        self._wb_path_input.setText(s.excel.workbook_path)
-        self._has_header_chk.setChecked(s.excel.has_header_row)
-        self._populate_sheets_if_valid(s.excel.workbook_path, s.excel.worksheet_name)
-        for field, inp in self._col_inputs.items():
-            inp.setText(s.excel.column_mapping.get(field, DEFAULT_COLUMN_HEADERS[field]))
-
-        self._erp_url_input.setText(s.erp.server_url)
-        self._erp_health_input.setText(s.erp.health_endpoint)
-        self._erp_lookup_input.setText(s.erp.lookup_endpoint)
-        a_idx = self._erp_auth_combo.findData(s.erp.auth_type.value)
-        if a_idx >= 0:
-            self._erp_auth_combo.setCurrentIndex(a_idx)
-        self._erp_header_input.setText(s.erp.api_key_header)
-        self._erp_token_input.setText(s.erp.api_key_or_token)
-        self._erp_user_input.setText(s.erp.username)
-        self._erp_pass_input.setText(s.erp.password)
-        self._erp_timeout_spin.setValue(s.erp.timeout_seconds)
-        self._erp_ssl_chk.setChecked(s.erp.verify_ssl)
-
-        fm = s.erp.field_mapping
-        for attr, inp in self._erp_field_inputs.items():
-            inp.setText(str(getattr(fm, attr, "")))
-
-    def _collect_settings_copy(self):
-        s = self._ctrl.settings.model_copy(deep=True)
-        s.active_data_source = DataSourceMode(self._mode_combo.currentData())
-        s.excel.workbook_path = self._wb_path_input.text().strip()
-        s.excel.worksheet_name = self._sheet_combo.currentText().strip()
-        s.excel.has_header_row = self._has_header_chk.isChecked()
-        s.excel.column_mapping = {
-            field: (inp.text().strip() or DEFAULT_COLUMN_HEADERS[field])
-            for field, inp in self._col_inputs.items()
-        }
-
-        s.erp.server_url = self._erp_url_input.text().strip()
-        s.erp.health_endpoint = self._erp_health_input.text().strip()
-        s.erp.lookup_endpoint = self._erp_lookup_input.text().strip()
-        s.erp.auth_type = ERPAuthType(self._erp_auth_combo.currentData())
-        s.erp.api_key_header = self._erp_header_input.text().strip() or "X-API-Key"
-        s.erp.api_key_or_token = self._erp_token_input.text()
-        s.erp.username = self._erp_user_input.text().strip()
-        s.erp.password = self._erp_pass_input.text()
-        s.erp.timeout_seconds = float(self._erp_timeout_spin.value())
-        s.erp.verify_ssl = self._erp_ssl_chk.isChecked()
-        for attr, inp in self._erp_field_inputs.items():
-            setattr(s.erp.field_mapping, attr, inp.text().strip() or attr.replace("_field", ""))
-        return s
+    def _populate_sheets(self, wb_path: str, prod_pref: str, bc_pref: str) -> None:
+        self._prod_sheet_combo.clear()
+        self._bc_sheet_combo.clear()
+        sheets: list[str] = []
+        if wb_path and Path(wb_path).is_file():
+            try:
+                tmp = self._ctrl.settings.excel.model_copy(update={"workbook_path": wb_path})
+                sheets = ExcelDataSource(tmp).list_worksheets()
+            except SmartLabelError:
+                pass
+        if sheets:
+            self._prod_sheet_combo.addItems(sheets)
+            self._bc_sheet_combo.addItems(sheets)
+            self._prod_sheet_combo.setCurrentText(
+                prod_pref if prod_pref in sheets else (DEFAULT_PRODUCT_SHEET if DEFAULT_PRODUCT_SHEET in sheets else sheets[0])
+            )
+            self._bc_sheet_combo.setCurrentText(
+                bc_pref if bc_pref in sheets else (DEFAULT_BARCODE_SHEET if DEFAULT_BARCODE_SHEET in sheets else "")
+            )
+        else:
+            self._prod_sheet_combo.setCurrentText(prod_pref or DEFAULT_PRODUCT_SHEET)
+            self._bc_sheet_combo.setCurrentText(bc_pref or DEFAULT_BARCODE_SHEET)
 
     def _browse_workbook(self) -> None:
         start_dir = str(Path(self._wb_path_input.text()).parent) if self._wb_path_input.text() else ""
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select Product Excel Workbook",
+            "Select SmartLabel Excel Workbook",
             start_dir,
             "Excel Files (*.xlsx *.xlsm);;All Files (*)",
         )
         if not file_path:
             return
         self._wb_path_input.setText(file_path)
-        self._populate_sheets_if_valid(file_path, "")
+        self._lbl_wb_name.setText(Path(file_path).name)
+        self._populate_sheets(file_path, DEFAULT_PRODUCT_SHEET, DEFAULT_BARCODE_SHEET)
 
-    def _populate_sheets_if_valid(self, wb_path: str, preferred_sheet: str) -> None:
-        self._sheet_combo.clear()
-        if not wb_path or not Path(wb_path).is_file():
-            if preferred_sheet:
-                self._sheet_combo.addItem(preferred_sheet)
-            return
+    def _reset_defaults(self) -> None:
+        self._prod_sheet_combo.setCurrentText(DEFAULT_PRODUCT_SHEET)
+        self._bc_sheet_combo.setCurrentText(DEFAULT_BARCODE_SHEET)
+        for field, inp in self._prod_col_inputs.items():
+            inp.setText(DEFAULT_PRODUCT_HEADERS[field])
+        for field, inp in self._bc_col_inputs.items():
+            inp.setText(DEFAULT_BARCODE_HEADERS[field])
+
+    def _collect_settings(self):
+        s = self._ctrl.settings.model_copy(deep=True)
+        s.excel.workbook_path = self._wb_path_input.text().strip()
+        s.excel.product_sheet_name = self._prod_sheet_combo.currentText().strip() or DEFAULT_PRODUCT_SHEET
+        s.excel.barcode_sheet_name = self._bc_sheet_combo.currentText().strip() or DEFAULT_BARCODE_SHEET
+        s.excel.has_header_row = self._has_header_chk.isChecked()
+        s.excel.enforce_unique_barcodes = self._unique_bc_chk.isChecked()
+        s.excel.product_column_mapping = {
+            f: (inp.text().strip() or DEFAULT_PRODUCT_HEADERS[f])
+            for f, inp in self._prod_col_inputs.items()
+        }
+        s.excel.barcode_column_mapping = {
+            f: (inp.text().strip() or DEFAULT_BARCODE_HEADERS[f])
+            for f, inp in self._bc_col_inputs.items()
+        }
+        return s
+
+    def _open_excel(self) -> None:
         try:
-            temp_cfg = self._ctrl.settings.excel.model_copy(
-                update={"workbook_path": wb_path, "worksheet_name": preferred_sheet}
-            )
-            sheets = ExcelDataSource(temp_cfg).list_worksheets()
-            self._sheet_combo.addItems(sheets)
-            if preferred_sheet and preferred_sheet in sheets:
-                self._sheet_combo.setCurrentText(preferred_sheet)
+            self._ctrl.open_connected_workbook()
+        except Exception as exc:
+            QMessageBox.warning(self, "Open Excel Failed", str(exc))
+
+    def _save_and_reload(self) -> None:
+        try:
+            self._ctrl.save_settings(self._collect_settings(), audit_action="Excel Settings Updated")
+            self._reload_excel()
         except SmartLabelError as exc:
-            self._excel_diag_label.setText(exc.user_message)
+            QMessageBox.critical(self, "Excel Settings Error", exc.user_message)
 
-    def _inspect_headers(self) -> None:
-        cfg = self._collect_settings_copy().excel
+    def _reload_excel(self) -> None:
         try:
-            headers = ExcelDataSource(cfg).inspect_headers()
-            self._excel_diag_label.setText("Detected headers: " + " | ".join(headers))
+            report = self._ctrl.reload_excel_data()
+            self._render_report(report)
+            self._lbl_reload_time.setText(self._ctrl.settings.excel.last_successful_reload or "Just now")
+            if not report.ok:
+                QMessageBox.warning(self, "Reload Validation Failed", report.error_message or "See validation report.")
         except SmartLabelError as exc:
-            QMessageBox.warning(self, "Inspect Headers", exc.user_message)
-
-    def _reset_column_mapping(self) -> None:
-        for field, inp in self._col_inputs.items():
-            inp.setText(DEFAULT_COLUMN_HEADERS[field])
-
-    def _test_excel(self) -> None:
-        cfg = self._collect_settings_copy().excel
-        res = ExcelDataSource(cfg).test_connection()
-        self._excel_diag_label.setText(res.message + (" • " + " | ".join(res.details) if res.details else ""))
-        self._active_status_badge.set_status("Excel OK" if res.ok else "Excel Issue", "success" if res.ok else "error")
-
-    def _scan_duplicates(self) -> None:
-        cfg = self._collect_settings_copy().excel
-        try:
-            dups = ExcelDataSource(cfg).scan_duplicate_plans()
-            if not dups:
-                QMessageBox.information(self, "Duplicate Scan", "No duplicate Plan Numbers found in worksheet.")
+            if self._ctrl.last_validation_report is not None:
+                self._render_report(self._ctrl.last_validation_report)
             else:
-                lines = [f"• Plan '{k}' appears on rows: {', '.join(map(str, v))}" for k, v in list(dups.items())[:25]]
-                QMessageBox.warning(
-                    self,
-                    "Duplicate Plan Numbers Detected",
-                    f"Found {len(dups)} duplicate Plan No.(s):\n\n" + "\n".join(lines),
-                )
-        except SmartLabelError as exc:
-            QMessageBox.warning(self, "Duplicate Scan Failed", exc.user_message)
+                self._status_badge.set_status("Reload Failed", "error")
+            QMessageBox.critical(self, "Excel Reload Failed", exc.user_message)
 
-    def _test_erp(self) -> None:
-        cfg = self._collect_settings_copy().erp
-        res = ERPDataSource(cfg).test_connection()
-        self._erp_diag_label.setText(res.message + (" • " + " | ".join(res.details) if res.details else ""))
-        self._active_status_badge.set_status("ERP OK" if res.ok else "ERP Offline", "success" if res.ok else "warning")
+    def _render_report(self, report: ExcelValidationReport) -> None:
+        self._lbl_wb_name.setText(report.workbook_name or "None")
+        bc_tag = report.barcode_sheet if report.barcode_sheet_found else f"{report.barcode_sheet} (Missing)"
+        self._lbl_sheets.setText(f"{report.product_sheet} / {bc_tag}")
+        self._lbl_match_stats.setText(f"{report.matched_barcode_count} / {report.product_count} matched")
 
-    def _test_mock_erp(self) -> None:
-        res = MockERPDataSource().test_connection()
-        self._erp_diag_label.setText(res.message + (" • " + " | ".join(res.details) if res.details else ""))
-        self._active_status_badge.set_status("Mock ERP OK", "success")
+        if not report.ok:
+            self._status_badge.set_status("Failed", "error")
+            self._val_summary_badge.set_status(f"{report.error_count} Error(s)", "error")
+        elif report.error_count > 0:
+            self._status_badge.set_status("Issues Found", "warning")
+            self._val_summary_badge.set_status(
+                f"{report.error_count} Error(s), {report.warning_count} Warning(s)", "error"
+            )
+        elif report.warning_count > 0:
+            self._status_badge.set_status("Connected", "success")
+            self._val_summary_badge.set_status(f"{report.warning_count} Warning(s)", "warning")
+        else:
+            self._status_badge.set_status("Connected", "success")
+            self._val_summary_badge.set_status("All Checks Passed", "success")
 
-    def _save_all_and_activate(self) -> None:
-        new_settings = self._collect_settings_copy()
-        self._ctrl.save_settings(new_settings)
-        res = self._ctrl.product_service.test_connection()
-        self._active_status_badge.set_status(
-            "Connected" if res.ok else "Check Config",
-            "success" if res.ok else "warning",
-        )
-        QMessageBox.information(
-            self,
-            "Data Source Saved",
-            f"Active mode: {self._ctrl.data_source.source_name}\n\n{res.message}",
-        )
+        self._val_table.setRowCount(len(report.issues))
+        for idx, issue in enumerate(report.issues):
+            sev_item = QTableWidgetItem(issue.severity.value.upper())
+            if issue.severity == ValidationSeverity.ERROR:
+                sev_item.setBackground(QColor("#FFDAD6"))
+                sev_item.setForeground(QColor("#93000A"))
+            elif issue.severity == ValidationSeverity.WARNING:
+                sev_item.setBackground(QColor("#FEF3C7"))
+                sev_item.setForeground(QColor("#78350F"))
+            else:
+                sev_item.setBackground(QColor("#E8EEFF"))
+                sev_item.setForeground(QColor("#0037B0"))
+            self._val_table.setItem(idx, 0, sev_item)
+            self._val_table.setItem(idx, 1, QTableWidgetItem(issue.sheet))
+            self._val_table.setItem(idx, 2, QTableWidgetItem(issue.item_no))
+            self._val_table.setItem(idx, 3, QTableWidgetItem(str(issue.row_number) if issue.row_number else "—"))
+            self._val_table.setItem(idx, 4, QTableWidgetItem(issue.message))

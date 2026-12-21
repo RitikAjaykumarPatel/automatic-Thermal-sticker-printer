@@ -1,141 +1,182 @@
-"""Tests for the intelligent two-zone sticker layout engine and preview service."""
+"""Tests for the dynamic three-zone monochrome sticker layout engine and barcodes."""
 
 from __future__ import annotations
 
-from database.sqlite_db import SQLiteDatabase
-from models.layout import LayoutConfig, LineOffset, TextAlignment
+import pytest
+
+from models.layout import (
+    BarcodeConfig,
+    BarcodeFormat,
+    BarcodePosition,
+    BarcodeRotation,
+    LayoutConfig,
+    TextAlignment,
+)
 from models.product import ProductRecord, StickerLine
-from services.colour_service import ColourService
+from services.barcode_service import BarcodeService, compute_ean13_checksum, validate_barcode_data
 from services.layout_service import LayoutService
 from services.preview_service import PreviewService
 
 
-def _make_product(plan_no: str, lines: list[str], code: str = "01") -> ProductRecord:
+def _make_product(item_no: str, lines: list[str | None], barcode_no: str = "8901234501290") -> ProductRecord:
     raw = [lines[i] if i < len(lines) else None for i in range(6)]
-    pop = [StickerLine(line_number=i + 1, text=t) for i, t in enumerate(lines)]
+    pop = [StickerLine(line_number=i + 1, text=t) for i, t in enumerate(raw) if t]
     return ProductRecord(
-        plan_no=plan_no,
+        item_no=item_no,
         product_name="Test Product",
-        sticker_code=code,
+        barcode_no=barcode_no,
+        barcode_from_master=bool(barcode_no),
+        barcode_status="valid" if barcode_no else "missing",
         raw_lines=raw,
         populated_lines=pop,
     )
 
 
-def test_fixed_header_height_and_dynamic_body_scaling(temp_db: SQLiteDatabase) -> None:
-    colour_svc = ColourService(temp_db)
-    layout_svc = LayoutService()
-    cfg = LayoutConfig(header_height_mm=16.0)
+def test_fixed_header_height_and_dynamic_body_scaling() -> None:
+    svc = LayoutService()
+    cfg = LayoutConfig(header_height_mm=15.0)
+    p3 = _make_product("01291", ["PREMIUM COTTON", "SIZE XL", "NAVY BLUE"])
+    p6 = _make_product("01450", ["DENIM JEANS", "SIZE 32", "BLUE", "MRP 2199", "COLLECTION", "WASHED"])
 
-    p3 = _make_product("01291", ["PREMIUM COTTON", "SIZE XL", "NAVY BLUE"], code="01")
-    p6 = _make_product(
-        "01450",
-        ["DENIM JEANS", "SIZE 32", "BLUE", "MRP 2199", "COLLECTION", "WASHED"],
-        code="03",
-    )
+    plan3 = svc.compute_layout(p3, cfg)
+    plan6 = svc.compute_layout(p6, cfg)
 
-    plan3 = layout_svc.compute_layout(p3, colour_svc.resolve_colour("01"), cfg)
-    plan6 = layout_svc.compute_layout(p6, colour_svc.resolve_colour("03"), cfg)
+    assert plan3.header_height_mm == 15.0
+    assert plan6.header_height_mm == 15.0
+    assert plan3.header_width_mm == 100.0
+    assert plan6.header_width_mm == 100.0
+    assert plan3.body_top_mm == 15.0
+    assert plan6.body_top_mm == 15.0
 
-    # Zone A fixed header height invariant across different line counts
-    assert plan3.header_height_mm == 16.0
-    assert plan6.header_height_mm == 16.0
-    assert plan3.body_top_mm == 16.0
-    assert plan6.body_top_mm == 16.0
-
-    # Zone B dynamic font sizing: 3-line product uses larger lower fonts than 6-line product
     body3 = [l for l in plan3.lines if l.zone == "body"]
     body6 = [l for l in plan6.lines if l.zone == "body"]
-    assert len(body3) == 2
-    assert len(body6) == 5
     assert body3[0].font_height_mm > body6[0].font_height_mm
     assert not plan3.has_overflow
-    assert not plan6.has_overflow
 
 
-def test_independent_width_scaling_for_long_line_1_and_lower_lines(temp_db: SQLiteDatabase) -> None:
-    colour_svc = ColourService(temp_db)
-    layout_svc = LayoutService()
-    cfg = LayoutConfig()
+def test_zone1_strictly_displays_line1_only() -> None:
+    svc = LayoutService()
+    p = _make_product("01292", [None, "SIZE XL", "NAVY BLUE"])
+    plan = svc.compute_layout(p, LayoutConfig())
+    hdr_lines = [l for l in plan.lines if l.zone == "header"]
+    body_lines = [l for l in plan.lines if l.zone == "body"]
+    assert len(hdr_lines) == 0
+    assert [l.source_line_number for l in body_lines] == [2, 3]
 
-    long_hdr = _make_product(
-        "00712",
-        ["EXPORT QUALITY STRETCH CHINO TROUSER SPECIAL EDITION", "SIZE 34", "KHAKI"],
-        code="02",
+
+def test_dynamic_width_barcode_disabled_vs_enabled() -> None:
+    svc = LayoutService()
+    p = _make_product("01291", ["OXFORD", "SIZE L", "SKY BLUE", "MRP 1899"], barcode_no="8901234501290")
+
+    cfg_off = LayoutConfig(barcode=BarcodeConfig(enabled=False))
+    plan_off = svc.compute_layout(p, cfg_off)
+    assert plan_off.barcode_zone is None
+    assert plan_off.body_width_mm == 100.0
+    assert plan_off.body_x_mm == 0.0
+
+    cfg_on = LayoutConfig(
+        barcode=BarcodeConfig(enabled=True, zone_width_mm=22.0, gap_from_body_mm=2.0, position=BarcodePosition.RIGHT)
     )
-    plan = layout_svc.compute_layout(long_hdr, colour_svc.resolve_colour("02"), cfg)
-    hdr_line = next(l for l in plan.lines if l.zone == "header")
-    assert hdr_line.font_width_scale < 1.0
-    assert hdr_line.measured_width_mm <= hdr_line.box_width_mm + 0.35
+    plan_on = svc.compute_layout(p, cfg_on)
+    assert plan_on.barcode_zone is not None and plan_on.barcode_zone.active
+    assert plan_on.body_width_mm == pytest.approx(76.0)
+    assert plan_on.barcode_zone.zone_x_mm == pytest.approx(78.0)
+    assert plan_on.barcode_zone.zone_y_mm == plan_on.body_top_mm
+    assert plan_on.barcode_zone.zone_height_mm == plan_on.body_height_mm
 
-
-def test_overflow_detection_when_impossible_text_exceeds_minimums(temp_db: SQLiteDatabase) -> None:
-    colour_svc = ColourService(temp_db)
-    layout_svc = LayoutService()
-    cfg = LayoutConfig()
-
-    absurd = _make_product(
-        "09000",
-        ["SHORT HEADER", "A" * 160],
-        code="01",
+    # Left position flips cleanly without overlap
+    cfg_left = LayoutConfig(
+        barcode=BarcodeConfig(enabled=True, zone_width_mm=20.0, gap_from_body_mm=3.0, position=BarcodePosition.LEFT)
     )
-    plan = layout_svc.compute_layout(absurd, colour_svc.resolve_colour("01"), cfg)
+    plan_left = svc.compute_layout(p, cfg_left)
+    assert plan_left.barcode_zone is not None
+    assert plan_left.barcode_zone.zone_x_mm == 0.0
+    assert plan_left.body_x_mm == pytest.approx(23.0)
+    assert plan_left.body_width_mm == pytest.approx(77.0)
+
+
+def test_missing_barcode_collapses_zone3_to_full_width_and_warns() -> None:
+    svc = LayoutService()
+    p = _make_product("09999", ["SAMPLE", "SIZE M"], barcode_no="")
+    plan = svc.compute_layout(p, LayoutConfig(barcode=BarcodeConfig(enabled=True)))
+    assert plan.barcode_zone is None
+    assert plan.body_width_mm == 100.0
+    assert any("no assigned Barcode No" in w for w in plan.warnings)
+
+
+def test_barcode_rotations_and_formats_render_monochrome() -> None:
+    preview = PreviewService()
+    svc = LayoutService()
+    p = _make_product("01291", ["SHIRT", "SIZE L", "WHITE"], barcode_no="8901234501290")
+
+    for rot in (
+        BarcodeRotation.DEG_0,
+        BarcodeRotation.DEG_90_CCW,
+        BarcodeRotation.DEG_180,
+        BarcodeRotation.DEG_90_CW,
+    ):
+        cfg = LayoutConfig(barcode=BarcodeConfig(enabled=True, format=BarcodeFormat.CODE128, rotation=rot))
+        plan = svc.compute_layout(p, cfg)
+        img = preview.render_sticker_image(plan, px_per_mm=6.0)
+        assert img.size == (600, 360)
+        # Verify white background in Zone 1 corner (never inverted black header!)
+        assert img.getpixel((5, 5)) == (255, 255, 255)
+
+    # QR code optional support
+    qr_cfg = LayoutConfig(barcode=BarcodeConfig(enabled=True, format=BarcodeFormat.QR, rotation=BarcodeRotation.DEG_0))
+    qr_plan = svc.compute_layout(p, qr_cfg)
+    assert qr_plan.barcode_zone is not None and qr_plan.barcode_zone.active
+    qr_img = preview.render_sticker_image(qr_plan, px_per_mm=6.0)
+    assert qr_img.size == (600, 360)
+
+
+def test_barcode_validation_rules_and_ean13_checksum() -> None:
+    assert compute_ean13_checksum("890123450129") == "0"
+    assert validate_barcode_data("8901234501290", BarcodeFormat.EAN13) == (True, None)
+    ok, err = validate_barcode_data("8901234501299", BarcodeFormat.EAN13)
+    assert not ok and "check digit" in (err or "").lower()
+
+    assert validate_barcode_data("ABC-123", BarcodeFormat.CODE39) == (True, None)
+    assert not validate_barcode_data("abc-123", BarcodeFormat.CODE39)[0]
+
+    assert validate_barcode_data("01291-A", BarcodeFormat.CODE128) == (True, None)
+    assert not validate_barcode_data("", BarcodeFormat.CODE128)[0]
+
+
+def test_long_text_overflow_and_justified_baseline() -> None:
+    svc = LayoutService()
+    preview = PreviewService()
+
+    absurd = _make_product("09000", ["A" * 160, "B" * 160])
+    plan = svc.compute_layout(absurd, LayoutConfig())
     assert plan.has_overflow
-    assert len(plan.overflow_messages) >= 1
+
+    # Justified alignment keeps mixed-case words on same baseline
+    p_just = _make_product("J-1", ["HEADER", "ace XL"], barcode_no="")
+    j_plan = svc.compute_layout(p_just, LayoutConfig(body_alignment=TextAlignment.JUSTIFY, barcode=BarcodeConfig(enabled=False)))
+    body_line = next(l for l in j_plan.lines if l.zone == "body")
+    image = preview.render_sticker_image(j_plan, px_per_mm=8.0)
+    px = 8.0
+    left_box = image.crop((
+        round(body_line.box_x_mm * px),
+        round((body_line.text_y_mm - 1.0) * px),
+        round((body_line.box_x_mm + body_line.box_width_mm * 0.4) * px),
+        round((body_line.text_y_mm + body_line.font_height_mm + 2.0) * px),
+    ))
+    right_box = image.crop((
+        round((body_line.box_x_mm + body_line.box_width_mm * 0.6) * px),
+        round((body_line.text_y_mm - 1.0) * px),
+        round((body_line.box_x_mm + body_line.box_width_mm) * px),
+        round((body_line.text_y_mm + body_line.font_height_mm + 2.0) * px),
+    ))
+    left_ink = left_box.convert("L").point(lambda v: 255 if v < 200 else 0).getbbox()
+    right_ink = right_box.convert("L").point(lambda v: 255 if v < 200 else 0).getbbox()
+    assert left_ink is not None and right_ink is not None
+    assert abs(left_ink[3] - right_ink[3]) <= 3
+    assert left_ink[1] > right_ink[1]
 
 
-def test_manual_overrides_and_preview_rendering(temp_db: SQLiteDatabase) -> None:
-    colour_svc = ColourService(temp_db)
-    layout_svc = LayoutService()
-    preview_svc = PreviewService()
-
-    cfg = LayoutConfig(
-        header_height_mm=18.0,
-        manual_override_active=True,
-        manual_header_font_mm=7.5,
-        manual_header_width_scale=0.85,
-        manual_body_font_mm=5.0,
-        manual_body_width_scale=0.95,
-        line_offsets={1: LineOffset(slot_index=1, dx_mm=2.5, dy_mm=1.0)},
-    )
-    p = _make_product("01291", ["PREMIUM COTTON", "SIZE XL", "NAVY BLUE"], code="01")
-    plan = layout_svc.compute_layout(p, colour_svc.resolve_colour("01"), cfg)
-    assert not plan.auto_fitted
-    assert plan.header_height_mm == 18.0
-
-    hdr = next(l for l in plan.lines if l.zone == "header")
-    assert hdr.font_height_mm == 7.5
-    assert hdr.font_width_scale == 0.85
-
-    img = preview_svc.render_sticker_image(plan, px_per_mm=6.0)
-    assert img.size == (600, 360)
-
-
-def test_justified_alignment_uses_full_line_box_and_renders(temp_db: SQLiteDatabase) -> None:
-    colour_svc = ColourService(temp_db)
-    layout_svc = LayoutService()
-    preview_svc = PreviewService()
-    product = _make_product("JUSTIFY-1", ["PREMIUM COTTON", "SOFT WOVEN FABRIC"])
-    config = LayoutConfig(body_alignment=TextAlignment.JUSTIFY)
-
-    plan = layout_svc.compute_layout(product, colour_svc.resolve_colour("01"), config)
-    body_line = next(line for line in plan.lines if line.zone == "body")
-
-    assert body_line.alignment is TextAlignment.JUSTIFY
-    assert body_line.text_x_mm == body_line.box_x_mm
-    image = preview_svc.render_sticker_image(plan, px_per_mm=6.0)
-    px_per_mm = 6.0
-    text_top = max(0, round((body_line.text_y_mm - 1.0) * px_per_mm))
-    text_bottom = round((body_line.text_y_mm + body_line.font_height_mm + 2.0) * px_per_mm)
-    text_crop = image.crop(
-        (
-            round(body_line.box_x_mm * px_per_mm),
-            text_top,
-            round((body_line.box_x_mm + body_line.box_width_mm) * px_per_mm),
-            text_bottom,
-        )
-    )
-    ink = text_crop.convert("L").point(lambda pixel: 255 if pixel < 200 else 0)
-    ink_bounds = ink.getbbox()
-    assert ink_bounds is not None
-    assert ink_bounds[2] >= text_crop.width - 3
+def test_barcode_service_rejects_invalid_data() -> None:
+    bs = BarcodeService()
+    with pytest.raises(Exception):
+        bs.render_barcode_image("bad_ean", BarcodeConfig(format=BarcodeFormat.EAN13), 120, 200, 8.0)

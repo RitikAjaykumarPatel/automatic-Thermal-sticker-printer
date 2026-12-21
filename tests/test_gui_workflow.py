@@ -1,70 +1,99 @@
-"""End-to-end GUI acceptance test using pytest-qt."""
+"""End-to-end GUI acceptance tests using pytest-qt."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import Qt
 
 from app.main_window import SmartLabelMainWindow
 from app.state import SmartLabelController
 from database.sqlite_db import SQLiteDatabase
-from models.settings import DataSourceMode
+from models.exceptions import AuthorizationError
 
 
-def test_end_to_end_operator_workflow_in_gui(
+def _setup_controller(temp_db: SQLiteDatabase, sample_workbook_path: Path) -> SmartLabelController:
+    ctrl = SmartLabelController(db=temp_db)
+    ctrl.auth_service.setup_admin_password("AdminTest#2026")
+    s = ctrl.settings.model_copy(deep=True)
+    s.excel.workbook_path = str(sample_workbook_path)
+    s.printer.simulate_if_no_printer = True
+    s.printer.confirm_before_print = False
+    ctrl.save_settings(s)
+    ctrl.reload_excel_data()
+    return ctrl
+
+
+def test_end_to_end_operator_workflow_and_rbac(
     qtbot,
     temp_db: SQLiteDatabase,
     sample_workbook_path: Path,
 ) -> None:
-    ctrl = SmartLabelController(db=temp_db)
-    settings = ctrl.settings.model_copy(deep=True)
-    settings.active_data_source = DataSourceMode.EXCEL
-    settings.excel.workbook_path = str(sample_workbook_path)
-    settings.excel.worksheet_name = "Products"
-    settings.printer.simulate_if_no_printer = True
-    settings.printer.confirm_before_print = False
-    ctrl.save_settings(settings)
+    ctrl = _setup_controller(temp_db, sample_workbook_path)
+    # Lock back to Operator role for workflow verification
+    ctrl.lock_admin()
+
+    # Logic-layer RBAC blocks Operator from modifying protected settings
+    with pytest.raises(AuthorizationError):
+        ctrl.reload_excel_data()
+    with pytest.raises(AuthorizationError):
+        ctrl.save_settings(ctrl.settings)
 
     win = SmartLabelMainWindow(controller=ctrl)
     qtbot.addWidget(win)
-    dash = win._dashboard_view
+    dash = win._dashboard_view  # noqa: SLF001
 
-    # Step 1 & 2: Enter Plan No. 01291 + Return
-    dash._plan_input.setText("01291")
-    qtbot.keyClick(dash._plan_input, Qt.Key.Key_Return)
+    # Search exact Item No. with leading zero
+    dash._search_input.setText("01291")  # noqa: SLF001
+    qtbot.keyClick(dash._search_input, Qt.Key.Key_Return)  # noqa: SLF001
 
-    assert dash._product_name_field.text() == "Cotton Shirt"
-    assert dash._sticker_code_field.text() == "01"
-    assert "3 of 6" in dash._line_count_badge.text()
+    assert dash._item_no_field.text() == "01291"  # noqa: SLF001
+    assert dash._product_name_field.text() == "Cotton Shirt"  # noqa: SLF001
+    assert dash._barcode_no_field.text() == "8901234501290"  # noqa: SLF001
+    assert "3 of 6" in dash._line_count_badge.text()  # noqa: SLF001
     assert ctrl.current_plan is not None
-    assert ctrl.current_plan.header_height_mm == 16.0
-    assert dash._print_btn.isEnabled()
+    assert ctrl.current_plan.barcode_zone is not None and ctrl.current_plan.barcode_zone.active
+    assert dash._print_btn.isEnabled()  # noqa: SLF001
 
-    # Step 5: Quantity 10 updates Print button dynamically
-    dash._qty_spin.setValue(10)
-    assert dash._print_btn.text() == "PRINT 10 STICKERS"
+    # Dynamic quantity button label
+    dash._qty_spin.setValue(10)  # noqa: SLF001
+    assert dash._print_btn.text() == "PRINT 10 STICKERS"  # noqa: SLF001
 
-    # Step 6: Click Print (simulation mode) -> recorded in Print History
-    qtbot.mouseClick(dash._print_btn, Qt.MouseButton.LeftButton)
+    # Print in simulation mode -> recorded in history with Item No. + Barcode No.
+    qtbot.mouseClick(dash._print_btn, Qt.MouseButton.LeftButton)  # noqa: SLF001
     rows = ctrl.history_service.query_history()
     assert len(rows) == 1
-    assert rows[0].plan_no == "01291"
+    assert rows[0].item_no == "01291"
+    assert rows[0].barcode_no == "8901234501290"
     assert rows[0].quantity == 10
     assert rows[0].status.value == "SUCCESS"
 
-    # Missing Plan No. disables Print button and shows PRODUCT NOT FOUND
-    dash._plan_input.setText("77777")
-    qtbot.keyClick(dash._plan_input, Qt.Key.Key_Return)
-    assert dash._product_name_field.text() == "PRODUCT NOT FOUND"
-    assert not dash._print_btn.isEnabled()
+    # Missing Item No. clears preview and disables Print
+    dash._search_input.setText("77777")  # noqa: SLF001
+    qtbot.keyClick(dash._search_input, Qt.Key.Key_Return)  # noqa: SLF001
+    assert dash._product_name_field.text() == "PRODUCT NOT FOUND"  # noqa: SLF001
+    assert not dash._print_btn.isEnabled()  # noqa: SLF001
 
-    # Switching to Mock ERP Mode preserves identical workflow
-    s2 = ctrl.settings.model_copy(deep=True)
-    s2.active_data_source = DataSourceMode.MOCK_ERP
-    ctrl.save_settings(s2)
 
-    dash._plan_input.setText("01450")
-    qtbot.keyClick(dash._plan_input, Qt.Key.Key_Return)
-    assert dash._product_name_field.text() == "Denim Jeans"
-    assert "6 of 6" in dash._line_count_badge.text()
+def test_designer_dirty_state_cancel_and_save(
+    qtbot,
+    temp_db: SQLiteDatabase,
+    sample_workbook_path: Path,
+) -> None:
+    ctrl = _setup_controller(temp_db, sample_workbook_path)
+    win = SmartLabelMainWindow(controller=ctrl)
+    qtbot.addWidget(win)
+
+    designer = win._designer_view  # noqa: SLF001
+    assert not designer.is_dirty
+
+    orig_h = ctrl.settings.layout.header_height_mm
+    designer._hdr_height.setValue(20.0)  # noqa: SLF001
+    assert designer.is_dirty
+    assert ctrl.settings.layout.header_height_mm == orig_h  # not saved yet!
+
+    # Cancel restores previous saved value
+    designer._on_cancel()  # noqa: SLF001
+    assert not designer.is_dirty
+    assert designer._hdr_height.value() == orig_h  # noqa: SLF001

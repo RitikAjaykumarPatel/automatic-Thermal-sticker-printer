@@ -1,11 +1,12 @@
 """Domain models package."""
 
-from models.colour import ColourMapping, ColourResolution, compute_contrast_text_hex
+from models.auth import AuditLogEntry, SecuritySettings, UserRole
 from models.exceptions import (
+    AuthorizationError,
+    BarcodeValidationError,
     DataSourceError,
-    DuplicatePlanError,
-    ERPAuthenticationError,
-    ERPConnectionError,
+    DuplicateItemError,
+    ExcelReloadError,
     InvalidProductDataError,
     InvalidQuantityError,
     LayoutOverflowError,
@@ -14,43 +15,56 @@ from models.exceptions import (
     PrinterOfflineError,
     ProductNotFoundError,
     SmartLabelError,
-    UnknownStickerCodeError,
     WorkbookLoadError,
     WorkbookLockedError,
 )
-from models.layout import LayoutConfig, LineOffset, RenderedLineLayout, StickerLayoutPlan, TextAlignment
+from models.layout import (
+    BarcodeConfig,
+    BarcodeFormat,
+    BarcodeLayoutZone,
+    BarcodePosition,
+    BarcodeRotation,
+    LayoutConfig,
+    LineOffset,
+    MissingBarcodePolicy,
+    RenderedLineLayout,
+    StickerLayoutPlan,
+    TextAlignment,
+    VerticalAlignment,
+)
 from models.print_job import PrintHistoryEntry, PrintStatus
 from models.printer import (
     MediaSensorType,
-    MonochromePrintMode,
     PrintExecutionResult,
     PrinterBackend,
     PrinterConfig,
     PrinterInfo,
 )
-from models.product import LookupResult, ProductRecord, StickerLine
-from models.settings import (
-    AppSettings,
-    DataSourceMode,
-    ERPAuthType,
-    ERPConfig,
-    ERPFieldMapping,
-    ExcelConfig,
+from models.product import (
+    ExcelValidationReport,
+    LookupResult,
+    ProductRecord,
+    StickerLine,
+    ValidationIssue,
+    ValidationSeverity,
 )
+from models.settings import AppSettings, ExcelConfig
 
 __all__ = [
     "AppSettings",
-    "ColourMapping",
-    "ColourResolution",
+    "AuditLogEntry",
+    "AuthorizationError",
+    "BarcodeConfig",
+    "BarcodeFormat",
+    "BarcodeLayoutZone",
+    "BarcodePosition",
+    "BarcodeRotation",
+    "BarcodeValidationError",
     "DataSourceError",
-    "DataSourceMode",
-    "DuplicatePlanError",
-    "ERPAuthType",
-    "ERPAuthenticationError",
-    "ERPConfig",
-    "ERPConnectionError",
-    "ERPFieldMapping",
+    "DuplicateItemError",
     "ExcelConfig",
+    "ExcelReloadError",
+    "ExcelValidationReport",
     "InvalidProductDataError",
     "InvalidQuantityError",
     "LayoutConfig",
@@ -58,7 +72,7 @@ __all__ = [
     "LineOffset",
     "LookupResult",
     "MediaSensorType",
-    "MonochromePrintMode",
+    "MissingBarcodePolicy",
     "PrintExecutionResult",
     "PrintHistoryEntry",
     "PrintStatus",
@@ -71,12 +85,15 @@ __all__ = [
     "ProductNotFoundError",
     "ProductRecord",
     "RenderedLineLayout",
+    "SecuritySettings",
     "SmartLabelError",
     "StickerLayoutPlan",
     "StickerLine",
     "TextAlignment",
-    "UnknownStickerCodeError",
+    "UserRole",
+    "ValidationIssue",
+    "ValidationSeverity",
+    "VerticalAlignment",
     "WorkbookLoadError",
     "WorkbookLockedError",
-    "compute_contrast_text_hex",
 ]

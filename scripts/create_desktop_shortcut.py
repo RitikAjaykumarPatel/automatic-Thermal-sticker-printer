@@ -22,6 +22,12 @@ def main() -> int:
         help="Optional explicit path to SmartLabel.exe.",
     )
     parser.add_argument(
+        "--icon",
+        type=Path,
+        default=None,
+        help="Optional .ico file to use for the Desktop shortcut.",
+    )
+    parser.add_argument(
         "--remove",
         action="store_true",
         help="Remove the SmartLabel Desktop shortcut instead of creating it.",
@@ -33,7 +39,7 @@ def main() -> int:
         print("Desktop shortcut removed." if removed else "No Desktop shortcut found.")
         return 0
 
-    shortcut = create_desktop_shortcut(explicit_exe=args.exe)
+    shortcut = create_desktop_shortcut(explicit_exe=args.exe, explicit_icon=args.icon)
     print(f"Desktop shortcut created: {shortcut}")
     return 0
 

@@ -9,7 +9,6 @@ from PySide6.QtCore import QMarginsF, QRectF, QSizeF
 from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter
 from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
 
-from models.colour import ColourResolution
 from models.exceptions import PrinterError, PrinterNotFoundError
 from models.layout import LayoutConfig, StickerLayoutPlan
 from models.printer import PrintExecutionResult, PrinterConfig
@@ -43,7 +42,7 @@ class WindowsDriverPrinter(BasePrinter):
                 printer_name="Simulated Windows Printer",
                 backend_used=f"{self.backend_name} [Simulation]",
                 quantity=quantity,
-                message=f"Simulated {quantity} sticker(s) via Windows Driver for Plan '{plan.plan_no}'.",
+                message=f"Simulated {quantity} sticker(s) via Windows Driver for Item No. '{plan.item_no}'.",
             )
 
         target_name = config.printer_name.strip()
@@ -72,14 +71,14 @@ class WindowsDriverPrinter(BasePrinter):
         qprinter.setPageLayout(layout)
         qprinter.setFullPage(True)
         qprinter.setCopyCount(quantity)
-        qprinter.setDocName(f"SmartLabel-{plan.plan_no}")
+        qprinter.setDocName(f"SmartLabel-{plan.item_no}")
 
         px_per_mm = max(8.0, float(config.dpi) / 25.4)
         mono_img = self._preview.render_sticker_image(
             plan=plan,
             px_per_mm=px_per_mm,
             show_guides=False,
-            monochrome_mode=config.monochrome_mode,
+            for_thermal_print=True,
         ).convert("RGB")
 
         qimg = QImage(
@@ -123,9 +122,11 @@ class WindowsDriverPrinter(BasePrinter):
 
     def test_print(self, config: PrinterConfig) -> PrintExecutionResult:
         test_product = ProductRecord(
-            plan_no="TEST-WIN",
+            item_no="TEST-WIN",
             product_name="Windows Driver 100x60 Test",
-            sticker_code="04",
+            barcode_no="123456789012",
+            barcode_from_master=True,
+            barcode_status="valid",
             raw_lines=["SMARTLABEL DRIVER TEST", "100 x 60 MM LANDSCAPE", None, None, None, None],
             populated_lines=[
                 StickerLine(line_number=1, text="SMARTLABEL DRIVER TEST"),
@@ -133,12 +134,5 @@ class WindowsDriverPrinter(BasePrinter):
             ],
             source_name="Diagnostic",
         )
-        colour = ColourResolution(
-            sticker_code="04",
-            found=True,
-            colour_name="Black",
-            hex_code="#000000",
-            contrast_text_hex="#FFFFFF",
-        )
-        plan = LayoutService().compute_layout(test_product, colour, LayoutConfig())
+        plan = LayoutService().compute_layout(test_product, LayoutConfig())
         return self.print_sticker(plan=plan, quantity=1, config=config)
