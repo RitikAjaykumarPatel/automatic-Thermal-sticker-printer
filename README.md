@@ -4,11 +4,10 @@
 
 ## Key Capabilities
 
-- **Modern Top Navigation Bar**: Full-width top navigation bar containing Operator screens (`Print Stickers`, `Print History`) and a grouped `ADMINISTRATION` section protected by one lock/unlock icon button reflecting real session state.
-- **Finalized Three-Part Operator Layout (`Print Stickers`)**:
-  - **Left — Operator Section** (independently scrollable when needed): Product Search (Item No. or Product Name), Product Details, Sticker Text (Lines 1–6), and Barcode Status.
-  - **Right — Upper Area:** Live 100 × 60 mm monochrome Sticker Preview, dynamically scaled to fit available window dimensions with no scrolling during normal operation.
-  - **Right — Lower Area:** Print Controls with Windows printer selection, quantity input, and Print button — always visible simultaneously (never 50:50, never overlapped).
+- **Modern Top Navigation Bar**: Horizontally scrollable full-width navigation keeps every Operator and `ADMINISTRATION` tab readable on narrower windows; admin tabs remain protected by one lock/unlock icon button reflecting real session state.
+- **50/50 Operator Layout (`Print Stickers`)**:
+  - **Left half** (independently scrollable when needed): Product Search (Item No. or Product Name), Product Details, Sticker Text (Lines 1–6), Barcode Status, and a **Reload Mapping** action that refreshes the configured Excel workbook without changing its source or mapping.
+  - **Right half:** Live 100 × 60 mm monochrome Sticker Preview above Print Controls, with Windows printer selection, quantity input, and Print button.
 - **Global Light / Dark / Auto Themes**:
   - **Light**: White/light backgrounds with blue accents and high-contrast dark text.
   - **Dark**: Dark backgrounds with yellow accents and high-contrast light text.

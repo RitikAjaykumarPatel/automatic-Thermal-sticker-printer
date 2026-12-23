@@ -8,7 +8,7 @@ SmartLabel is an offline Windows desktop application for designing, previewing, 
 - Single-worksheet Excel workbook (`Product Master`) containing product details, sticker lines, and assigned `Barcode No.` in one row (read-only, never modified).
 - Dynamic **three-zone monochrome sticker layout** (Zone 1 Header, Zone 2 Body, Zone 3 optional Barcode/QR).
 - Company-assigned barcodes: **Code 128**, **Code 39**, **UPC-A** (strict 12-digit numeric + check digit), and **QR Code**.
-- Modern full-width top navigation bar, finalized three-part Operator layout, and global **Light / Dark / Auto** themes.
+- Modern full-width horizontally scrollable top navigation bar, 50/50 two-column Operator layout, and global **Light / Dark / Auto** themes.
 - Role-based access control (Operator vs Administrator) with Argon2id password protection, inactivity auto-lock, and secret-redacted audit logging.
 - SQLite print history persistence.
 
@@ -26,12 +26,13 @@ SmartLabel is an offline Windows desktop application for designing, previewing, 
 | FR-09 | Code 128, Code 39, UPC-A (12-digit GS1 check digit + guard bars + quiet zones), and QR Code (legacy EAN-13 preserved for existing configs) | Implemented |
 | FR-10 | Default rotation by symbology (`QR: 0°`; `Code 128 / Code 39 / UPC-A: 90° CCW`) with manual admin override | Implemented |
 | FR-11 | Full-width top navigation bar with single lock/unlock icon beside `ADMINISTRATION` heading | Implemented |
-| FR-12 | Three-part responsive Operator Print Stickers layout (left scrollable Operator section; right non-scrolling Preview + Print Controls split, never 50:50) | Implemented |
+| FR-12 | Responsive Operator Print Stickers layout with equal-width Product Search/Details and Preview/Print Controls columns | Implemented |
 | FR-13 | Light (white/blue), Dark (dark/yellow), and Auto (live Windows system sync) global themes | Implemented |
 | FR-14 | Windows printer discovery and Operator printer selection (no silent switching; driver-based default backend) | Implemented |
 | FR-15 | Argon2id admin setup, login, password change, numeric-only auto-lock timeout (`minutes`), logic-layer RBAC | Implemented |
 | FR-16 | SQLite audit log and print history persistence with confirmed reprint loading | Implemented |
 | FR-17 | Standalone Windows `.exe` distribution built with PyInstaller | Implemented |
+| FR-18 | Operator can refresh product data from the already-configured Excel workbook without changing its source or column mapping | Implemented |
 
 ## 4. Non-Functional Requirements
 - Offline operation with zero cloud dependencies.

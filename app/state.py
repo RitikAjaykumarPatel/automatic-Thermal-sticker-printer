@@ -220,8 +220,16 @@ class SmartLabelController(QObject):
         self.settings_changed.emit()
 
     def reload_excel_data(self) -> ExcelValidationReport:
-        """Explicit admin Excel reload. On failure, clears stale active product immediately."""
+        """Reload Excel data from the admin screen."""
         self.auth_service.require_admin("Reload Excel Data")
+        return self._reload_excel_data_snapshot()
+
+    def refresh_excel_data(self) -> ExcelValidationReport:
+        """Refresh the configured workbook data without changing its source or mapping."""
+        return self._reload_excel_data_snapshot()
+
+    def _reload_excel_data_snapshot(self) -> ExcelValidationReport:
+        """Load and validate the configured workbook, clearing stale product data on failure."""
         try:
             report = self.data_source.reload_and_validate()
         except ExcelReloadError as exc:

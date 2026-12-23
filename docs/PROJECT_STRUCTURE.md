@@ -40,7 +40,7 @@ data_sources/     printer/          database/        models/
 | `state.py` | `SmartLabelController`: RBAC checks, auto-lock timer, theme persistence & signal, Excel reload invalidation, and printer switching. |
 | `theme.py` | Global **Light** (blue accents), **Dark** (yellow accents), and **Auto** (live Windows appearance tracking) QSS/QPalette engine using **Segoe UI Variable** (fallback: **Segoe UI**). |
 | `animations.py` | Subtle fade transitions for page switches, dialogs (`windowOpacity`), and theme switches. |
-| `views/dashboard_view.py` | Finalized three-part Operator **Print Stickers** layout (left scrollable Operator section; right non-scrolling Preview + Print Controls split, dynamically calculated on resize). |
+| `views/dashboard_view.py` | 50/50 two-column Operator **Print Stickers** layout with scrollable product details/reload mapping and right-side Preview + Print Controls. |
 | `views/history_view.py` | Searchable Print History table with status filtering and confirmed reprint load. |
 | `views/data_source_view.py` | Single `Product Master` Excel workbook connection, 9-column mapping, reload, and validation report. |
 | `views/designer_view.py` | Three-zone Sticker Designer (Header, Body, Barcode, General) with draft state, Zone Guides, and live preview. |

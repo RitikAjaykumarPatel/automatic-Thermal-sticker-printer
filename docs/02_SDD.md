@@ -21,7 +21,7 @@ Strict one-way dependency flow:
 - `printer/printer_manager.py`, `printer/windows_printer.py`, `printer/tsc_printer.py` — Windows printer discovery and status checking, default `WINDOWS_DRIVER` GDI/Qt backend, plus optional `TSPL2` RAW backend for compatible printers.
 - `app/theme.py` & `app/animations.py` — Light (blue accent), Dark (yellow accent), and Auto (live Windows theme tracking via `winreg` + Qt `colorSchemeChanged`) theme engine using **Segoe UI Variable** / **Segoe UI**, plus subtle transitions.
 - `app/main_window.py` — Full-width top navigation bar with single lock/unlock icon beside `ADMINISTRATION`, live theme switcher, and stacked screens.
-- `app/views/dashboard_view.py` & `app/widgets/sticker_preview.py` — Finalized three-part Operator Print Stickers layout with dynamic resize calculations and viewport-fitted preview (no scrollbars during normal operation).
+- `app/views/dashboard_view.py` & `app/widgets/sticker_preview.py` — 50/50 two-column Operator Print Stickers layout, operator-triggered refresh of the configured Excel snapshot, and viewport-fitted preview.
 
 ## 3. Data Safety Guarantees
 1. Source Excel workbooks are read strictly read-only via in-memory byte snapshots.

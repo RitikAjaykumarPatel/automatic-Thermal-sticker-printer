@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -74,7 +75,7 @@ class SmartLabelMainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
 
         self.resize(1360, 840)
-        self.setMinimumSize(1120, 680)
+        self.setMinimumSize(900, 680)
 
         self._nav_buttons: dict[str, QPushButton] = {}
         self._current_index: int = 0
@@ -112,25 +113,34 @@ class SmartLabelMainWindow(QMainWindow):
         # FULL-WIDTH TOP NAVIGATION BAR
         top_nav = QFrame()
         top_nav.setObjectName("TopNavBar")
-        top_nav.setFixedHeight(56)
-        nav_layout = QHBoxLayout(top_nav)
-        nav_layout.setContentsMargins(16, 8, 16, 8)
+        top_nav.setFixedHeight(68)
+        top_nav_layout = QHBoxLayout(top_nav)
+        top_nav_layout.setContentsMargins(0, 0, 0, 0)
+        top_nav_layout.setSpacing(0)
+
+        self._nav_scroll_area = QScrollArea()
+        self._nav_scroll_area.setObjectName("NavigationScrollArea")
+        self._nav_scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self._nav_scroll_area.setWidgetResizable(True)
+        self._nav_scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self._nav_scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self._nav_scroll_area.setToolTip("Scroll horizontally to view all navigation options")
+        self._nav_scroll_area.horizontalScrollBar().setObjectName(
+            "NavigationHorizontalScrollBar"
+        )
+        self._nav_scroll_area.horizontalScrollBar().setFixedHeight(12)
+        self._nav_scroll_area.horizontalScrollBar().setToolTip(
+            "Drag to view more navigation options"
+        )
+        nav_contents = QWidget()
+        nav_layout = QHBoxLayout(nav_contents)
+        nav_layout.setContentsMargins(16, 4, 16, 4)
         nav_layout.setSpacing(8)
-
-        # Brand mark + title
-        brand_row = QHBoxLayout()
-        brand_row.setSpacing(8)
-        logo = QLabel("SL")
-        logo.setObjectName("BrandBadge")
-        logo.setFixedSize(30, 30)
-        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        brand_title = QLabel(APP_NAME)
-        brand_title.setObjectName("BrandTitle")
-        brand_row.addWidget(logo)
-        brand_row.addWidget(brand_title)
-        nav_layout.addLayout(brand_row)
-
-        nav_layout.addSpacing(8)
+        top_nav_layout.addWidget(self._nav_scroll_area)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
@@ -213,10 +223,13 @@ class SmartLabelMainWindow(QMainWindow):
         self._theme_btn.setMenu(self._theme_menu)
         nav_layout.addWidget(self._theme_btn)
 
+        nav_contents.setMinimumWidth(nav_layout.sizeHint().width())
+        self._nav_scroll_area.setWidget(nav_contents)
+
         root.addWidget(top_nav)
 
         # Optional compact page header (shown on non-Dashboard views only so Print Stickers
-        # uses the exact three-part layout directly beneath the top navigation bar)
+        # uses the full 50/50 two-column layout directly beneath the top navigation bar)
         self._sub_header = QFrame()
         self._sub_header.setObjectName("TopNavBar")
         sh = QHBoxLayout(self._sub_header)
@@ -263,6 +276,7 @@ class SmartLabelMainWindow(QMainWindow):
         btn = QPushButton(title.replace("&", "&&"))
         btn.setObjectName("TopNavButton")
         btn.setCheckable(True)
+        btn.setMinimumWidth(btn.sizeHint().width() + 8)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setProperty("admin_only", admin_only)
         btn.setProperty("base_title", title)

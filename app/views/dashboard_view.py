@@ -1,4 +1,4 @@
-"""Operator Print Stickers screen with finalized three-part responsive layout."""
+"""Operator Print Stickers screen with balanced two-column responsive layout."""
 
 from __future__ import annotations
 
@@ -34,16 +34,16 @@ from models.print_job import PrintHistoryEntry, PrintStatus
 
 
 class DashboardView(QWidget):
-    """Three-part Operator layout:
+    """Two-column Operator layout:
 
-    Left (Operator section, independently scrollable when needed):
+    Left (50% Operator section, independently scrollable when needed):
       - Product Search
       - Product Details
-      - Sticker Content & Barcode Status
+      - Sticker Content, Barcode Status, and Reload Mapping
 
-    Right (Vertically split, NOT 50:50, no scrolling during normal operation):
-      - Upper: Live 100 x 60 mm Sticker Preview (dynamically fills remaining space)
-      - Lower: Print Controls (Printer selection, Quantity input, Print button)
+    Right (50%, vertically split into Live Sticker Preview and Print Controls):
+      - Upper: Live 100 x 60 mm Sticker Preview
+      - Lower: Printer selection, Quantity input, and Print button
     """
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
@@ -70,6 +70,11 @@ class DashboardView(QWidget):
         self._left_scroll.setWidgetResizable(True)
         self._left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._left_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._left_scroll.setMinimumWidth(0)
+        self._left_scroll.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Expanding,
+        )
 
         left_container = QWidget()
         left_container.setObjectName("TransparentContainer")
@@ -204,16 +209,31 @@ class DashboardView(QWidget):
         dc.addLayout(self._lines_container)
 
         left_layout.addWidget(details_card)
+        reload_row = QHBoxLayout()
+        self._reload_mapping_btn = QPushButton("Reload Mapping")
+        self._reload_mapping_btn.setObjectName("PrimaryButton")
+        self._reload_mapping_btn.setMinimumHeight(40)
+        self._reload_mapping_btn.setToolTip(
+            "Fetch updated product and barcode data from the configured workbook without changing its mapping."
+        )
+        reload_row.addWidget(self._reload_mapping_btn)
+        reload_row.addStretch(1)
+        left_layout.addLayout(reload_row)
         left_layout.addStretch(1)
 
         self._left_scroll.setWidget(left_container)
-        outer.addWidget(self._left_scroll)
+        outer.addWidget(self._left_scroll, stretch=1)
 
         # ------------------------------------------------------------------
-        # RIGHT: Upper Sticker Preview + Lower Print Controls (NO scrolling, NOT 50:50)
+        # RIGHT: Live Sticker Preview + Print Controls
         # ------------------------------------------------------------------
         self._right_panel = QWidget()
         self._right_panel.setObjectName("TransparentContainer")
+        self._right_panel.setMinimumWidth(0)
+        self._right_panel.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Expanding,
+        )
         right_layout = QVBoxLayout(self._right_panel)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.setSpacing(12)
@@ -298,15 +318,9 @@ class DashboardView(QWidget):
         outer.addWidget(self._right_panel, stretch=1)
 
     def _apply_responsive_dimensions(self) -> None:
-        """Dynamically size Left Operator section and Right vertical split from window size."""
-        w = max(self.width(), 960)
+        """Keep print controls visible while the preview uses remaining height."""
         h = max(self.height(), 560)
 
-        # Left column gets ~36–39% of width, clamped to readable range
-        target_left_w = max(350, min(500, int(w * 0.37)))
-        self._left_scroll.setFixedWidth(target_left_w)
-
-        # Ensure right Print Controls stays compact (never 50:50) while always fully visible
         self._print_controls_card.adjustSize()
         natural_ctrl_h = max(142, self._print_controls_card.sizeHint().height())
         max_ctrl_h = max(142, int(h * 0.36))
@@ -341,6 +355,7 @@ class DashboardView(QWidget):
         self._search_btn.clicked.connect(self.perform_search)
         self._clear_btn.clicked.connect(self._on_clear)
         self._browse_btn.clicked.connect(self._on_browse_catalog)
+        self._reload_mapping_btn.clicked.connect(self._on_reload_mapping_clicked)
         self._qty_spin.valueChanged.connect(self._update_print_button_state)
         self._printer_combo.activated.connect(self._on_operator_printer_selected)
         self._refresh_printers_btn.clicked.connect(self._refresh_printers)
@@ -373,6 +388,27 @@ class DashboardView(QWidget):
         self._apply_responsive_dimensions()
         self.focus_search_input()
 
+    def _on_reload_mapping_clicked(self) -> None:
+        try:
+            report = self._ctrl.refresh_excel_data()
+        except SmartLabelError as exc:
+            QMessageBox.critical(self, "Excel Reload Failed", exc.user_message)
+            return
+
+        if not report.ok:
+            QMessageBox.warning(
+                self,
+                "Mapping Reload Failed",
+                report.error_message or "Excel validation failed. Check the configured workbook.",
+            )
+            return
+
+        QMessageBox.information(
+            self,
+            "Mapping Reloaded",
+            f"Loaded {report.product_count} product(s) from the configured Excel workbook.",
+        )
+
     def perform_search(self) -> None:
         query = self._search_input.text().strip()
         self._print_feedback.setVisible(False)
@@ -384,7 +420,7 @@ class DashboardView(QWidget):
 
         if self._ctrl.excel_data_stale_or_failed:
             self._show_lookup_alert(
-                "Product data is unavailable because the last Excel reload failed. Ask an administrator to reload Excel Data.",
+                "Product data is unavailable because the last Excel reload failed. Use Reload Mapping below Product Details, or ask an administrator to check the Excel configuration.",
                 "error",
             )
             self._ctrl.clear_current_product()

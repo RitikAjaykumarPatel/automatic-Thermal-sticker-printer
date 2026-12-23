@@ -4,7 +4,7 @@
 flowchart TD
     subgraph UI["app/ — PySide6 Desktop UI (Light / Dark / Auto)"]
         NAV["Top Navigation Bar\n(Operator items + ADMINISTRATION lock icon + Theme switcher)"]
-        OP["Operator Views\n(Print Stickers 3-part layout, Print History)"]
+        OP["Operator Views\n(Print Stickers 50/50 layout, Print History)"]
         AD["Admin Views (RBAC Protected)\n(Excel & Data, Sticker Designer,\nBarcode Settings, Printer Settings,\nApp & Security)"]
         CTRL["SmartLabelController\n(app/state.py — Signal Hub, Theme & RBAC)"]
         NAV --> OP

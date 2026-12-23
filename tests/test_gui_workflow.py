@@ -202,6 +202,25 @@ def test_ui_refinements_workflow_strip_lock_icon_timeout_and_operator_printer(
     assert bg_px.red() < 40 and bg_px.blue() > 140
 
 
+def test_navigation_scrolls_horizontally_when_width_is_constrained(
+    qtbot,
+    temp_db: SQLiteDatabase,
+    sample_workbook_path: Path,
+) -> None:
+    ctrl = _setup_controller(temp_db, sample_workbook_path)
+    win = SmartLabelMainWindow(controller=ctrl)
+    qtbot.addWidget(win)
+    win.show()
+
+    win._nav_scroll_area.setFixedWidth(500)  # noqa: SLF001
+    qtbot.wait(30)
+
+    scrollbar = win._nav_scroll_area.horizontalScrollBar()  # noqa: SLF001
+    assert scrollbar.maximum() > 0
+    scrollbar.setValue(scrollbar.maximum())
+    assert scrollbar.value() == scrollbar.maximum()
+
+
 def test_theme_transparent_labels_and_control_arrows(
     qtbot,
     temp_db: SQLiteDatabase,
@@ -263,4 +282,71 @@ def test_theme_transparent_labels_and_control_arrows(
 
     # Verify Excel & Data save button escapes '&' so it does not render as '_R'
     assert "&&" in win._data_source_view._save_btn.text()  # noqa: SLF001
+
+
+def test_dashboard_has_equal_columns_and_operator_mapping_reload(
+    qtbot,
+    monkeypatch,
+    temp_db: SQLiteDatabase,
+    sample_workbook_path: Path,
+) -> None:
+    from openpyxl import load_workbook
+    from PySide6.QtWidgets import QMessageBox
+
+    ctrl = _setup_controller(temp_db, sample_workbook_path)
+    ctrl.lock_admin()
+
+    workbook = load_workbook(sample_workbook_path)
+    workbook["Product Master"]["B2"] = "Updated Cotton Shirt"
+    workbook.save(sample_workbook_path)
+    workbook.close()
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        lambda *_args, **_kwargs: QMessageBox.StandardButton.Ok,
+    )
+    win = SmartLabelMainWindow(controller=ctrl)
+    qtbot.addWidget(win)
+    win.resize(900, 680)
+    win.show()
+    qtbot.wait(30)
+
+    dashboard = win._dashboard_view  # noqa: SLF001
+    for width, height in ((900, 680), (1360, 840), (1920, 1080)):
+        win.resize(width, height)
+        qtbot.wait(30)
+        assert abs(dashboard._left_scroll.width() - dashboard._right_panel.width()) <= 1  # noqa: SLF001
+
+    dashboard._search_input.setText("01291")  # noqa: SLF001
+    dashboard.perform_search()
+    assert dashboard._product_name_field.text() == "Cotton Shirt"  # noqa: SLF001
+
+    workbook_path = ctrl.settings.excel.workbook_path
+    column_mapping = dict(ctrl.settings.excel.product_column_mapping)
+    dashboard._reload_mapping_btn.click()  # noqa: SLF001
+
+    assert dashboard._product_name_field.text() == "Updated Cotton Shirt"  # noqa: SLF001
+    assert ctrl.settings.excel.workbook_path == workbook_path
+    assert ctrl.settings.excel.product_column_mapping == column_mapping
+    assert not ctrl.auth_service.is_admin
+    with pytest.raises(AuthorizationError):
+        ctrl.reload_excel_data()
+
+
+def test_navigation_labels_remain_readable_at_minimum_window_width(
+    qtbot,
+    temp_db: SQLiteDatabase,
+    sample_workbook_path: Path,
+) -> None:
+    win = SmartLabelMainWindow(controller=_setup_controller(temp_db, sample_workbook_path))
+    qtbot.addWidget(win)
+    win.resize(win.minimumWidth(), win.height())
+    win.show()
+    qtbot.wait(30)
+
+    scrollbar = win._nav_scroll_area.horizontalScrollBar()  # noqa: SLF001
+    assert scrollbar.maximum() > 0
+    for button in win._nav_buttons.values():  # noqa: SLF001
+        assert button.width() >= button.sizeHint().width()
 

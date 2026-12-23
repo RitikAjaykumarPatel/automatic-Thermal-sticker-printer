@@ -39,7 +39,7 @@ config/ supplies constants and settings to any layer
 | `app/main_window.py` | Full-width top navigation bar with single lock/unlock icon beside `ADMINISTRATION`, live Windows theme tracking, and 7 stacked screens. |
 | `app/theme.py` | Light (blue accents), Dark (yellow accents), and Auto (Windows system) theme engine using Segoe UI Variable / Segoe UI. |
 | `app/animations.py` | Subtle fade transitions for navigation, dialogs, and theme switches. |
-| `app/views/dashboard_view.py` | Operator Print Stickers finalized three-part layout (left scrollable Operator section; right non-scrolling Preview + Print Controls split). |
+| `app/views/dashboard_view.py` | Operator Print Stickers 50/50 horizontal split (scrollable Product Search/Details/Reload Mapping on the left; Preview + Print Controls on the right). |
 | `app/views/barcode_settings_view.py` | Code 128, Code 39, UPC-A, and QR configuration with automatic rotation defaults and manual overrides. |
 | `app/views/app_settings_view.py` | Theme selector cards, numeric-only auto-lock timeout (`minutes`), password change, audit log, desktop shortcut, diagnostic logs. |
 | `services/barcode_service.py` | Validation & rendering for Code 128, Code 39, GS1 UPC-A (12 digits + check digit + guard bars), EAN-13 (legacy), and QR Code. |

@@ -363,21 +363,6 @@ def build_stylesheet(theme_name: Optional[str] = None) -> str:
         border: none;
     }}
 
-    QLabel#BrandBadge {{
-        background-color: {p['accent']};
-        color: {p['on_accent']};
-        font-weight: 800;
-        font-size: 13px;
-        border-radius: 8px;
-    }}
-
-    QLabel#BrandTitle {{
-        font-size: 16px;
-        font-weight: 800;
-        color: {p['text_primary']};
-        background: transparent;
-    }}
-
     QLabel#AdminGroupLabel {{
         font-size: 10px;
         font-weight: 700;
