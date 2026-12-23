@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from enum import Enum
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from config.constants import (
@@ -11,6 +13,14 @@ from config.constants import (
 from models.auth import SecuritySettings
 from models.layout import LayoutConfig
 from models.printer import PrinterConfig
+
+
+class ThemeMode(str, Enum):
+    """Global application appearance mode (never affects sticker print colours)."""
+
+    LIGHT = "light"
+    DARK = "dark"
+    AUTO = "auto"
 
 
 class ExcelConfig(BaseModel):
@@ -39,6 +49,7 @@ class AppSettings(BaseModel):
     security: SecuritySettings = Field(default_factory=SecuritySettings)
     shortcut_executable_path: str = ""
     shortcut_icon_path: str = ""
+    theme_mode: ThemeMode = ThemeMode.AUTO
     warn_on_duplicate_item: bool = True
     auto_focus_search_input: bool = True
     clear_search_after_print: bool = False

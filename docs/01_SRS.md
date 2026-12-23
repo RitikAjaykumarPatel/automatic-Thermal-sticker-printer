@@ -1,38 +1,41 @@
-# SmartLabel v2.0.0 — Software Requirements Specification (SRS)
+# SmartLabel v2.1.0 — Software Requirements Specification (SRS)
 
 ## 1. Purpose
-SmartLabel is an offline Windows desktop application for thermal product sticker printing (100 × 60 mm landscape, monochrome black ink on white stock), primarily validated for the TSC TTP-244 Pro.
+SmartLabel is an offline Windows desktop application for designing, previewing, and printing **100 × 60 mm landscape** monochrome thermal product stickers through installed Windows printer drivers. Compatibility depends on the specific thermal printer model, installed driver, and supported label configuration.
 
 ## 2. Scope
 - Product lookup by exact **Item No.** (leading zeros preserved) or partial **Product Name**.
-- Single-worksheet Excel workbook input with product details, sticker lines, and assigned barcode in the same row (read-only, never modified).
-- Dynamic **three-zone monochrome sticker layout** (Header, Body, optional Barcode).
-- Company-assigned barcode printing (Code 128, Code 39, EAN-13, optional QR Code).
-- Role-based access control (Operator vs Administrator) with Argon2id password protection and audit logging.
-- SQLite print history with safe migration of legacy v1 records.
-- Out of scope: eCCOUNT ERP integration, Sticker Code / coloured header printing, cloud services.
+- Single-worksheet Excel workbook (`Product Master`) containing product details, sticker lines, and assigned `Barcode No.` in one row (read-only, never modified).
+- Dynamic **three-zone monochrome sticker layout** (Zone 1 Header, Zone 2 Body, Zone 3 optional Barcode/QR).
+- Company-assigned barcodes: **Code 128**, **Code 39**, **UPC-A** (strict 12-digit numeric + check digit), and **QR Code**.
+- Modern full-width top navigation bar, finalized three-part Operator layout, and global **Light / Dark / Auto** themes.
+- Role-based access control (Operator vs Administrator) with Argon2id password protection, inactivity auto-lock, and secret-redacted audit logging.
+- SQLite print history persistence.
 
 ## 3. Functional Requirements
 | ID | Requirement | Status |
 |---|---|---|
 | FR-01 | Exact `Item No.` search preserving leading zeros | Implemented |
 | FR-02 | Partial case-insensitive `Product Name` search with multi-match picker | Implemented |
-| FR-03 | Read-only lock-safe Excel reading of product and barcode columns from one worksheet | Implemented |
-| FR-04 | Read the assigned `Barcode No.` directly from its product row without generating values | Implemented |
-| FR-05 | Excel validation report for duplicate items/barcodes, invalid formats, and blanks | Implemented |
-| FR-06 | Three-zone layout: Zone 1 fixed height white/black Line 1; Zone 2 dynamic width Lines 2–6; Zone 3 optional rotated barcode | Implemented |
-| FR-07 | Unified single rendering pipeline for Designer Preview, Operator Preview, and Printing | Implemented |
-| FR-08 | Barcode formats: Code 128, Code 39, EAN-13 (checksum verified), optional QR Code | Implemented |
-| FR-09 | Explicit Designer `Save Changes`, `Cancel`, `Auto Fit`, `Reset to Default`, dirty prompt | Implemented |
-| FR-10 | Argon2id admin setup, login, password change, inactivity auto-lock, logic-layer RBAC | Implemented |
-| FR-11 | Administrator audit log (redacting secrets) | Implemented |
-| FR-12 | Explicit `Open Excel File` → `Reload Excel Data` workflow (no stale fallback on failure) | Implemented |
-| FR-13 | TSC TSPL2 RAW printing + Windows Driver fallback, calibration, test print | Implemented |
-| FR-14 | SQLite print history persistence + v1→v2 non-destructive migration | Implemented |
-| FR-15 | Portable Windows `.exe` distribution + SHA-256 release checksum | Implemented |
+| FR-03 | Read-only lock-safe Excel reading from single `Product Master` worksheet (9 columns) | Implemented |
+| FR-04 | Read assigned `Barcode No.` as text directly from the product row without fabricating, padding, or truncating | Implemented |
+| FR-05 | Per-line Excel horizontal alignment (`left`, `center`, `right`, `justify`) respected during Auto Fit with configured fallback | Implemented |
+| FR-06 | Excel validation report for duplicates, invalid formats/check digits, blanks, and formula errors | Implemented |
+| FR-07 | Three-zone layout: Zone 1 fixed height Line 1; Zone 2 dynamic width Lines 2–6; Zone 3 optional rotated barcode/QR | Implemented |
+| FR-08 | Unified single rendering pipeline for Preview and Printing (unaffected by app theme) | Implemented |
+| FR-09 | Code 128, Code 39, UPC-A (12-digit GS1 check digit + guard bars + quiet zones), and QR Code (legacy EAN-13 preserved for existing configs) | Implemented |
+| FR-10 | Default rotation by symbology (`QR: 0°`; `Code 128 / Code 39 / UPC-A: 90° CCW`) with manual admin override | Implemented |
+| FR-11 | Full-width top navigation bar with single lock/unlock icon beside `ADMINISTRATION` heading | Implemented |
+| FR-12 | Three-part responsive Operator Print Stickers layout (left scrollable Operator section; right non-scrolling Preview + Print Controls split, never 50:50) | Implemented |
+| FR-13 | Light (white/blue), Dark (dark/yellow), and Auto (live Windows system sync) global themes | Implemented |
+| FR-14 | Windows printer discovery and Operator printer selection (no silent switching; driver-based default backend) | Implemented |
+| FR-15 | Argon2id admin setup, login, password change, numeric-only auto-lock timeout (`minutes`), logic-layer RBAC | Implemented |
+| FR-16 | SQLite audit log and print history persistence with confirmed reprint loading | Implemented |
+| FR-17 | Standalone Windows `.exe` distribution built with PyInstaller | Implemented |
 
 ## 4. Non-Functional Requirements
-- Offline operation (zero cloud dependencies).
-- Python 3.11+, PySide6 desktop GUI targeting Windows 10/11 (x64).
-- Clear light-theme industrial UI usable by operators within 30 seconds.
-- Secrets protected via Argon2id (passwords) and Windows DPAPI helper; secret redaction in logs and audit records.
+- Offline operation with zero cloud dependencies.
+- Python 3.11+ and PySide6 targeting Windows 10/11 (x64).
+- UI font: **Segoe UI Variable** with **Segoe UI** fallback (sticker printing font settings remain independent).
+- Clear text contrast across Light and Dark themes on every screen, dialog, table, badge, button, and status message.
+- Subtle, non-blocking animations for page switches, dialogs, and theme changes.

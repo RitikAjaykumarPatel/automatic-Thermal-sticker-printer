@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.state import SmartLabelController
+from app.theme import get_badge_colors
 from models.print_job import PrintHistoryEntry, PrintStatus
 
 
@@ -130,15 +131,14 @@ class PrintHistoryView(QWidget):
 
             status_item = QTableWidgetItem(entry.status.value)
             status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            if entry.status == PrintStatus.SUCCESS:
-                status_item.setBackground(QColor("#DCFCE7"))
-                status_item.setForeground(QColor("#14532D"))
-            elif entry.status == PrintStatus.FAILED:
-                status_item.setBackground(QColor("#FFDAD6"))
-                status_item.setForeground(QColor("#93000A"))
-            else:
-                status_item.setBackground(QColor("#FEF3C7"))
-                status_item.setForeground(QColor("#78350F"))
+            variant = (
+                "success"
+                if entry.status == PrintStatus.SUCCESS
+                else ("error" if entry.status == PrintStatus.FAILED else "warning")
+            )
+            bg, fg, _ = get_badge_colors(variant)
+            status_item.setBackground(QColor(bg))
+            status_item.setForeground(QColor(fg))
             self._table.setItem(row, 7, status_item)
 
             details = entry.error_details or ""
@@ -147,6 +147,9 @@ class PrintHistoryView(QWidget):
             self._table.setItem(row, 8, QTableWidgetItem(details))
 
         self._table.resizeColumnsToContents()
+
+    def refresh_theme_styles(self) -> None:
+        self.refresh_table()
 
     def _on_reprint_clicked(self) -> None:
         selected = self._table.selectionModel().selectedRows()

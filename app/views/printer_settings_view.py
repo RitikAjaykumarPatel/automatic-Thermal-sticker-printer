@@ -73,8 +73,11 @@ class PrinterSettingsView(QWidget):
         sel_row.addWidget(self._refresh_btn)
         dc.addLayout(sel_row)
 
-        self._printer_meta_label = QLabel("Select an installed Windows thermal printer (validated: TSC TTP-244 Pro).")
+        self._printer_meta_label = QLabel(
+            "Select an installed Windows printer driver for a suitable pre-cut thermal label printer."
+        )
         self._printer_meta_label.setObjectName("PageSubtitle")
+        self._printer_meta_label.setWordWrap(True)
         dc.addWidget(self._printer_meta_label)
         root.addWidget(dev_card)
 
@@ -95,7 +98,7 @@ class PrinterSettingsView(QWidget):
         bform.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         bform.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         size_lbl = QLabel("100 × 60 mm (Landscape • Monochrome Black on White)")
-        size_lbl.setStyleSheet("font-weight: 600; color: #1A1B23; background: transparent;")
+        size_lbl.setObjectName("LineContentText")
 
         self._sensor_combo = QComboBox()
         self._sensor_combo.setMinimumWidth(320)
@@ -170,13 +173,13 @@ class PrinterSettingsView(QWidget):
         aform.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self._backend_combo = QComboBox()
         self._backend_combo.setMinimumWidth(340)
+        self._backend_combo.addItem("Windows Printer Driver (Recommended Default)", PrinterBackend.WINDOWS_DRIVER.value)
         self._backend_combo.addItem("Auto (TSPL2 for TSC, Windows Driver Fallback)", PrinterBackend.AUTO.value)
-        self._backend_combo.addItem("TSPL2 Raw Spooler Commands", PrinterBackend.TSPL.value)
-        self._backend_combo.addItem("Windows Printer Driver", PrinterBackend.WINDOWS_DRIVER.value)
+        self._backend_combo.addItem("TSPL2 Raw Spooler Commands (Optional)", PrinterBackend.TSPL.value)
 
         self._dpi_combo = QComboBox()
         self._dpi_combo.setMinimumWidth(340)
-        self._dpi_combo.addItem("203 DPI (8 dots/mm — TSC TTP-244 Pro)", 203)
+        self._dpi_combo.addItem("203 DPI (8 dots/mm)", 203)
         self._dpi_combo.addItem("300 DPI (11.8 dots/mm)", 300)
 
         self._width_spin = QDoubleSpinBox()
@@ -248,19 +251,24 @@ class PrinterSettingsView(QWidget):
         self._printer_combo.clear()
         self._printer_combo.addItem("— Select Windows Printer —", "")
         for info in self._ctrl.printer_manager.discover_printers():
-            tag = " [TSC]" if info.likely_tsc else ""
-            self._printer_combo.addItem(f"{info.name}{tag} ({info.status_text})", info.name)
+            self._printer_combo.addItem(f"{info.name} ({info.status_text})", info.name)
         if current:
             idx = self._printer_combo.findData(current)
             if idx >= 0:
                 self._printer_combo.setCurrentIndex(idx)
         self._update_selected_printer_info()
 
+    def refresh_theme_styles(self) -> None:
+        self._status_badge.refresh_theme()
+
     def _update_selected_printer_info(self) -> None:
         name = str(self._printer_combo.currentData() or "")
         if not name:
             self._status_badge.set_status("No Printer", "warning")
-            self._printer_meta_label.setText("Select a printer or enable Simulation Mode for offline testing.")
+            self._printer_meta_label.setText(
+                "Select an installed Windows printer driver, or enable Simulation Mode. "
+                "Compatibility depends on printer model, driver, and label stock configuration."
+            )
             return
         info = self._ctrl.printer_manager.get_printer_status(name)
         if info is None:
@@ -273,7 +281,7 @@ class PrinterSettingsView(QWidget):
         )
         self._printer_meta_label.setText(
             f"Driver: {info.driver_name or 'N/A'}  •  Port: {info.port or 'N/A'}  •  "
-            f"TSC Detected: {'Yes' if info.likely_tsc else 'No (Driver Fallback Ready)'}"
+            "Ensure driver paper size is configured for 100 × 60 mm pre-cut labels."
         )
 
     def _on_external_settings_changed(self) -> None:

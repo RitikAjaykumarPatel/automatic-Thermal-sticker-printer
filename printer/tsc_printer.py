@@ -228,7 +228,7 @@ class TSCPrinter(BasePrinter):
         if config.simulate_if_no_printer and not config.printer_name.strip():
             return PrintExecutionResult(
                 success=True,
-                printer_name="Simulated TSC Printer",
+                printer_name="Simulated Thermal Printer",
                 backend_used=f"{self.backend_name} [Simulation]",
                 quantity=quantity,
                 message=f"Simulated {quantity} sticker(s) for Item No. '{plan.item_no}' (no hardware connected).",

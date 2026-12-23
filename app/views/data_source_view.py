@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.state import SmartLabelController
+from app.theme import get_badge_colors
 from app.widgets.status_badge import StatusBadge
 from config.constants import (
     DEFAULT_PRODUCT_HEADERS,
@@ -348,17 +349,22 @@ class DataSourceView(QWidget):
         self._val_table.setRowCount(len(report.issues))
         for idx, issue in enumerate(report.issues):
             sev_item = QTableWidgetItem(issue.severity.value.upper())
-            if issue.severity == ValidationSeverity.ERROR:
-                sev_item.setBackground(QColor("#FFDAD6"))
-                sev_item.setForeground(QColor("#93000A"))
-            elif issue.severity == ValidationSeverity.WARNING:
-                sev_item.setBackground(QColor("#FEF3C7"))
-                sev_item.setForeground(QColor("#78350F"))
-            else:
-                sev_item.setBackground(QColor("#E8EEFF"))
-                sev_item.setForeground(QColor("#0037B0"))
+            variant = (
+                "error"
+                if issue.severity == ValidationSeverity.ERROR
+                else ("warning" if issue.severity == ValidationSeverity.WARNING else "info")
+            )
+            bg, fg, _ = get_badge_colors(variant)
+            sev_item.setBackground(QColor(bg))
+            sev_item.setForeground(QColor(fg))
             self._val_table.setItem(idx, 0, sev_item)
             self._val_table.setItem(idx, 1, QTableWidgetItem(issue.sheet))
             self._val_table.setItem(idx, 2, QTableWidgetItem(issue.item_no))
             self._val_table.setItem(idx, 3, QTableWidgetItem(str(issue.row_number) if issue.row_number else "—"))
             self._val_table.setItem(idx, 4, QTableWidgetItem(issue.message))
+
+    def refresh_theme_styles(self) -> None:
+        self._status_badge.refresh_theme()
+        self._val_summary_badge.refresh_theme()
+        if self._ctrl.last_validation_report is not None:
+            self._render_report(self._ctrl.last_validation_report)

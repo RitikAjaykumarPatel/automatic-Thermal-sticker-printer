@@ -35,10 +35,9 @@ def main() -> int:
     _configure_windows_app_id()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setStyle("Fusion")
-    apply_theme(app)
 
     controller = SmartLabelController()
+    apply_theme(app, mode=controller.settings.theme_mode)
     custom_icon = (
         Path(controller.settings.shortcut_icon_path)
         if controller.settings.shortcut_icon_path

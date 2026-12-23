@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.animations import animate_dialog_open
 from app.state import SmartLabelController
 from models.exceptions import SmartLabelError
 from models.product import ProductRecord
@@ -87,6 +88,10 @@ class ConnectedSheetDialog(QDialog):
         bottom.addWidget(self._close_btn)
         bottom.addWidget(self._load_btn)
         root.addLayout(bottom)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        animate_dialog_open(self)
 
     def refresh_rows(self) -> None:
         try:

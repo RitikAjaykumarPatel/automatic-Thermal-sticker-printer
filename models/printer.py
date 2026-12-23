@@ -23,12 +23,12 @@ class MediaSensorType(str, Enum):
 
 
 class PrinterConfig(BaseModel):
-    """Persisted printer settings for TSC and Windows driver fallback."""
+    """Persisted printer settings for Windows thermal label printer drivers."""
 
     model_config = ConfigDict(extra="ignore")
 
     printer_name: str = Field(default="")
-    backend: PrinterBackend = PrinterBackend.AUTO
+    backend: PrinterBackend = PrinterBackend.WINDOWS_DRIVER
     dpi: int = Field(default=203)
     label_width_mm: float = Field(default=STICKER_WIDTH_MM, gt=0)
     label_height_mm: float = Field(default=STICKER_HEIGHT_MM, gt=0)

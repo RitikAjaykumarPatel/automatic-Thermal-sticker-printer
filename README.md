@@ -1,68 +1,97 @@
-# SmartLabel — ERP-Ready Intelligent Thermal Sticker Printing Software
+# SmartLabel — Thermal Sticker Printing Software (v2.1.0)
 
-**SmartLabel** is a modular Windows desktop application built with Python and PySide6 for generating and printing **100 × 60 mm landscape** product stickers on TSC thermal printers.
+**SmartLabel** is an offline Windows desktop application built with Python 3 and PySide6 for designing, previewing, and printing **100 × 60 mm landscape** monochrome thermal product stickers through installed Windows printer drivers.
 
 ## Key Capabilities
 
-- **Operator-First Workflow**: Enter `Plan No.` (preserving leading zeros, e.g. `01291`), verify the read-only `Product Name`, review the live 100 × 60 mm preview, enter sticker quantity, and confirm print.
-- **Interchangeable Data Sources**:
-  - **Excel Mode**: Read-only OpenPyXL integration with single-worksheet lookup, duplicate Plan No. detection, configurable column mapping, and automatic skipping of empty lines while preserving original order.
-  - **eCCOUNT ERP Mode**: Independent HTTP/JSON adapter (`ERPDataSource`) ready for local office server integration once eCCOUNT API endpoints and authentication details are confirmed.
-  - **Mock ERP Mode**: Built-in simulator (`MockERPDataSource`) for testing ERP mode switching without a live server.
-- **Intelligent Two-Zone Sticker Layout Engine**:
-  - **Zone A (Line 1 Coloured Header)**: Fixed, consistent header height across every product; automatic colour mapping from Sticker Code; independent font width adjustment before height reduction.
-  - **Zone B (Lines 2–6)**: Dynamically sizes lower lines and spacing based on populated line count using Pillow font metrics, with overflow detection and manual overrides in **Sticker Designer**.
-- **Colour Master & Thermal Honesty**: Editable SQLite-backed `Sticker Code → Colour` table (`01` Red, `02` Blue, `03` Green, `04` Black, `05` Yellow). Clearly distinguishes coloured preview/pre-printed label stock from monochrome thermal print-head output.
-- **TSC & Windows Printing**: Modular `TSPL2` raw spooler backend (203/300 DPI, Gap/Black Mark/Continuous media sensor, speed, darkness, offsets, calibration, test print) plus standard Windows printer driver fallback.
-- **SQLite Print History**: Full audit log of printed, failed, and cancelled jobs with search, filtering, and confirmed reprinting.
-- **Layout Alignment**: Header and lower sticker lines support left, center, right, and justified word spacing in the Sticker Designer.
-- **Concurrent Excel Use**: SmartLabel reads the workbook without locking or modifying it, so it can remain open in Excel; updates to the active workbook are detected and can be synced into the current lookup.
-- **Custom Desktop Shortcut**: Choose the executable and an optional `.ico` shortcut icon in Application Settings, then create/update the shortcut or open the Desktop folder.
-
-### Using an Excel Workbook with SmartLabel's Database
-
-Excel is the live, read-only product lookup source, while SmartLabel's local SQLite database remains connected at the same time for application settings, colour mappings, and print history. Select the workbook and worksheet under **Data Sources**, map its columns, then save and activate Excel mode. The workbook is read on lookup and is never modified; printing a label records its result in SQLite. The SQLite database is stored in the user's application data folder (Windows: `%LOCALAPPDATA%\\SmartLabel`).
+- **Modern Top Navigation Bar**: Full-width top navigation bar containing Operator screens (`Print Stickers`, `Print History`) and a grouped `ADMINISTRATION` section protected by one lock/unlock icon button reflecting real session state.
+- **Finalized Three-Part Operator Layout (`Print Stickers`)**:
+  - **Left — Operator Section** (independently scrollable when needed): Product Search (Item No. or Product Name), Product Details, Sticker Text (Lines 1–6), and Barcode Status.
+  - **Right — Upper Area:** Live 100 × 60 mm monochrome Sticker Preview, dynamically scaled to fit available window dimensions with no scrolling during normal operation.
+  - **Right — Lower Area:** Print Controls with Windows printer selection, quantity input, and Print button — always visible simultaneously (never 50:50, never overlapped).
+- **Global Light / Dark / Auto Themes**:
+  - **Light**: White/light backgrounds with blue accents and high-contrast dark text.
+  - **Dark**: Dark backgrounds with yellow accents and high-contrast light text.
+  - **Auto**: Automatically follows Windows light/dark system appearance and updates live while running.
+  - Theme changes never affect sticker print colours, layout, or dimensions.
+- **UI Typography & Motion**: Uses **Segoe UI Variable** (fallback: **Segoe UI**) for the desktop interface, keeping sticker-printing font settings completely separate. Includes subtle fade transitions for navigation, dialogs, and theme switches.
+- **Single-Worksheet Excel Structure (`Product Master`)**:
+  - Read-only, lock-safe OpenPyXL snapshot reading — keep the workbook open in Excel while SmartLabel runs.
+  - One worksheet containing all 9 columns in order: `Item No.`, `Product Name`, `Line 1`, `Line 2`, `Line 3`, `Line 4`, `Line 5`, `Line 6`, `Barcode No.` (no separate Barcode Master worksheet).
+  - Preserves leading zeros and stores `Item No.` and `Barcode No.` strictly as text.
+  - **Excel-Based Text Alignment**: When Auto Fit is enabled, reads actual Excel cell horizontal alignment (`left`, `center`, `right`, `justify`) independently per sticker line, falling back to configured alignment when unspecified.
+- **Barcode & QR Support**:
+  - **Code 128**, **Code 39**, **UPC-A** (strict 12-digit numeric + GS1 check-digit validation, undistorted guard bars & quiet zones, leading zeros preserved), and **QR Code**.
+  - **Default Rotations by Symbology** (admins can manually override in Barcode Settings or Sticker Designer):
+    - QR Code: `0°`
+    - Code 128, Code 39, UPC-A: `90° anticlockwise`
+  - Barcodes are never fabricated from `Item No.`, padded, or truncated.
+- **Three-Zone Monochrome Sticker Layout Engine**:
+  - **Zone 1 (Header)**: Full width, fixed height, white background, black ink, **Line 1 only**.
+  - **Zone 2 (Body)**: Populated **Lines 2–6** in original order with dynamic width (expands to full width when Zone 3 is disabled or unavailable).
+  - **Zone 3 (Barcode)**: Optional rotated barcode/QR with safe-fit validation.
+  - Preview and printing share one rendering pipeline (`services/preview_service.py`).
+- **Windows Printer-Driver Compatibility**:
+  - Uses installed Windows printer drivers as the primary communication method for suitable pre-cut thermal label printers connected through Windows (not restricted to any single brand or model).
+  - Operators can discover, view, and change the selected Windows printer directly from Print Controls. SmartLabel never silently switches printers.
+  - Compatibility depends on the specific printer model, Windows driver, and supported label stock configuration.
+  - Advanced printer settings (including optional TSPL2 RAW mode for compatible printers) remain restricted to Administration.
+- **Security & Administration**:
+  - Argon2id administrator password protection (no hardcoded default password) with role-based enforcement in `SmartLabelController` / `AuthService`.
+  - Numeric-only **Admin Auto-Lock Timeout** input with fixed `minutes` label.
+  - Secret-redacted SQLite audit log and diagnostic log viewer.
+  - Print History with search, status filtering, and confirmed reprint loading.
+  - Local SQLite database stored at `%LOCALAPPDATA%\SmartLabel\smartlabel.db`.
 
 ---
 
 ## Project Structure
 
-```
+```text
 SmartLabel/
 ├── main.py
 ├── requirements.txt
 ├── README.md
+├── GEMINI.md
 ├── config/
 ├── models/
 ├── database/
 ├── data_sources/
 │   ├── base.py
-│   ├── excel_source.py
-│   ├── erp_source.py
-│   └── mock_erp_source.py
+│   └── excel_source.py
 ├── services/
-│   ├── product_service.py
-│   ├── colour_service.py
+│   ├── auth_service.py
+│   ├── audit_service.py
+│   ├── barcode_service.py
 │   ├── layout_service.py
 │   ├── preview_service.py
-│   └── print_history_service.py
+│   ├── print_history_service.py
+│   ├── product_service.py
+│   └── shortcut_service.py
 ├── printer/
 │   ├── base_printer.py
-│   ├── tsc_printer.py
+│   ├── printer_manager.py
 │   ├── windows_printer.py
-│   └── printer_manager.py
+│   └── tsc_printer.py
 ├── app/
+│   ├── main_window.py
+│   ├── state.py
+│   ├── theme.py
+│   ├── animations.py
+│   ├── views/
+│   └── widgets/
 ├── assets/
-│   └── sample_products.xlsx
+│   ├── icons/
+│   ├── sample_products.xlsx
+│   └── smartlabel.ico
 ├── docs/
-│   ├── PRINTER_SETUP_GUIDE.md
-│   └── ERP_INTEGRATION_GUIDE.md
 ├── scripts/
-│   └── generate_sample_workbook.py
-├── build/
-│   ├── SmartLabel.spec
-│   └── build_exe.py
-└── tests/
+│   ├── generate_sample_workbook.py
+│   ├── generate_app_icon.py
+│   └── create_desktop_shortcut.py
+└── build/
+    ├── SmartLabel.spec
+    └── build_exe.py
 ```
 
 ---
@@ -77,45 +106,38 @@ python -m venv .venv
 # 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Generate sample Excel workbook (included at assets/sample_products.xlsx)
+# 3. Optional: regenerate sample Excel workbook
 python scripts/generate_sample_workbook.py
 
-# 4. Run tests
-pytest -v
-
-# 5. Launch SmartLabel
+# 4. Launch SmartLabel
 python main.py
 ```
 
 ---
 
-## Building the Standalone Windows Distribution
+## Building the Standalone Windows Executable
 
 ```powershell
-# Optional: regenerate default icon (or replace assets/smartlabel.ico with your own .ico)
-python scripts/generate_app_icon.py
-
-# Build dist/SmartLabel/SmartLabel.exe (with embedded icon)
 python build/build_exe.py
-
-# Build and automatically create a Desktop shortcut
-python build/build_exe.py --shortcut
-
 ```
 
-This packages SmartLabel via PyInstaller into `dist/SmartLabel/` (containing `SmartLabel.exe` with the embedded `assets/smartlabel.ico` icon, bundled assets, and guides) so target Windows computers do not require Python installed.
+This creates `dist/SmartLabel/SmartLabel.exe` with bundled assets, documentation, and `assets/smartlabel.ico`. Target Windows computers do not require Python installed.
 
-### Creating & Accessing the Desktop Shortcut
-
-- **Inside SmartLabel**: Open **Application Settings → Desktop Shortcut & Quick Launch**, optionally select an executable and `.ico` shortcut icon, then click **Create Desktop Shortcut** (or **Open Desktop Folder** to view it in Explorer).
-- **From Command Line**: Run `python scripts/create_desktop_shortcut.py` (optionally with `--exe path\to\SmartLabel.exe` and `--icon path\to\icon.ico`; use `--remove` to delete it).
-
-The selected `.ico` in Application Settings changes the Desktop shortcut icon. The icon embedded in a rebuilt executable is controlled by `assets/smartlabel.ico`.
+Optional flags:
+- `--icon path\to\custom.ico` — embed a custom icon.
+- `--shortcut` — create a Windows Desktop shortcut pointing to `dist/SmartLabel/SmartLabel.exe`.
 
 ---
 
-## Additional Documentation
+## Documentation Index
 
 - [Project Structure Guide](docs/PROJECT_STRUCTURE.md)
-- [Printer Setup Guide](docs/PRINTER_SETUP_GUIDE.md)
-- [eCCOUNT ERP Integration Guide](docs/ERP_INTEGRATION_GUIDE.md)
+- [Software Requirements Specification (SRS)](docs/01_SRS.md)
+- [Software Design Document (SDD)](docs/02_SDD.md)
+- [Architecture Diagram](docs/03_ARCHITECTURE_DIAGRAM.md)
+- [Excel Workbook Guide](docs/04_EXCEL_WORKBOOK_GUIDE.md)
+- [Barcode Mapping & Validation Guide](docs/05_BARCODE_MAPPING_GUIDE.md)
+- [Sticker Designer Manual](docs/06_STICKER_DESIGNER_MANUAL.md)
+- [Operator User Manual](docs/07_OPERATOR_USER_MANUAL.md)
+- [Administrator User Manual](docs/08_ADMINISTRATOR_USER_MANUAL.md)
+- [Printer Setup Guide](docs/09_PRINTER_SETUP_GUIDE.md)

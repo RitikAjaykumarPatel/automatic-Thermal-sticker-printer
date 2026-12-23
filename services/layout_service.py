@@ -364,7 +364,7 @@ class LayoutService:
         box_y = config.header_margin_y_mm
         eff_alignment = (
             line.alignment
-            if (config.use_excel_formatting and line.alignment is not None)
+            if (line.alignment is not None and (config.use_excel_formatting or config.header_auto_fit))
             else config.header_alignment
         )
         text_x = self._compute_aligned_x(box_x, avail_w, w_mm, eff_alignment) + offset.dx_mm
@@ -512,7 +512,7 @@ class LayoutService:
             eff_underline = bool(config.use_excel_formatting and line.underline)
             eff_alignment = (
                 line.alignment
-                if (config.use_excel_formatting and line.alignment is not None)
+                if (line.alignment is not None and (config.use_excel_formatting or config.body_auto_fit))
                 else config.body_alignment
             )
             text_x = self._compute_aligned_x(box_x, avail_w, w_mm, eff_alignment) + offset.dx_mm

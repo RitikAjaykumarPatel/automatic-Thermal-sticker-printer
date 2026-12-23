@@ -21,6 +21,52 @@ logger = logging.getLogger("smartlabel.barcode")
 _CODE39_RE = re.compile(r"^[0-9A-Z\-\.\ \$\/\+\%]+$")
 _DIGITS_RE = re.compile(r"^[0-9]+$")
 
+# Standard GS1 UPC-A / EAN-13 digit encodings (7 modules each)
+_UPCA_L_CODES = {
+    "0": "0001101",
+    "1": "0011001",
+    "2": "0010011",
+    "3": "0111101",
+    "4": "0100011",
+    "5": "0110001",
+    "6": "0101111",
+    "7": "0111011",
+    "8": "0110111",
+    "9": "0001011",
+}
+_UPCA_R_CODES = {
+    "0": "1110010",
+    "1": "1100110",
+    "2": "1101100",
+    "3": "1000010",
+    "4": "1011100",
+    "5": "1001110",
+    "6": "1010000",
+    "7": "1000100",
+    "8": "1001000",
+    "9": "1110100",
+}
+
+
+def compute_upca_checksum(first_11_digits: str) -> str:
+    """Compute the standard GS1 UPC-A check digit for 11 numeric digits."""
+    if len(first_11_digits) != 11 or not _DIGITS_RE.match(first_11_digits):
+        raise BarcodeValidationError("UPC-A checksum requires exactly 11 digits.")
+    odd_sum = sum(int(first_11_digits[i]) for i in range(0, 11, 2))
+    even_sum = sum(int(first_11_digits[i]) for i in range(1, 11, 2))
+    total = odd_sum * 3 + even_sum
+    check = (10 - (total % 10)) % 10
+    return str(check)
+
+
+def encode_upca_pattern(digits_12: str) -> str:
+    """Encode a validated 12-digit UPC-A string into its 95-module GS1 bar pattern."""
+    if len(digits_12) != 12 or not _DIGITS_RE.match(digits_12):
+        raise BarcodeValidationError("UPC-A encoding requires exactly 12 numeric digits.")
+    left = "".join(_UPCA_L_CODES[ch] for ch in digits_12[:6])
+    right = "".join(_UPCA_R_CODES[ch] for ch in digits_12[6:])
+    return f"101{left}01010{right}101"
+
 
 def compute_ean13_checksum(first_12_digits: str) -> str:
     """Compute the standard GS1 EAN-13 check digit for 12 numeric digits."""
@@ -51,6 +97,19 @@ def validate_barcode_data(data: str, fmt: BarcodeFormat) -> tuple[bool, Optional
             return False, "Code 39 only supports uppercase A–Z, digits 0–9, and - . space $ / + %."
         if not _CODE39_RE.match(cleaned):
             return False, "Code 39 contains unsupported characters."
+        return True, None
+
+    if fmt == BarcodeFormat.UPCA:
+        if not _DIGITS_RE.match(cleaned):
+            return False, "UPC-A must contain numeric digits (0–9) only."
+        if len(cleaned) != 12:
+            return False, f"UPC-A requires exactly 12 digits (got {len(cleaned)}). Do not pad or truncate."
+        expected = compute_upca_checksum(cleaned[:11])
+        if cleaned[11] != expected:
+            return (
+                False,
+                f"UPC-A check digit mismatch: expected '{expected}', got '{cleaned[11]}'.",
+            )
         return True, None
 
     if fmt == BarcodeFormat.EAN13:
@@ -86,7 +145,7 @@ def estimate_linear_modules(data: str, fmt: BarcodeFormat) -> int:
     if fmt == BarcodeFormat.CODE39:
         # Start/Stop + each char ~= 16 narrow modules
         return (n + 2) * 16
-    if fmt == BarcodeFormat.EAN13:
+    if fmt in (BarcodeFormat.UPCA, BarcodeFormat.EAN13):
         return 95
     if fmt == BarcodeFormat.QR:
         # Conservative Version 2-4 estimate depending on length
@@ -151,6 +210,10 @@ def assess_barcode_fit(
     usable_along_mm = along_len_mm - 2.0 * config.quiet_zone_mm
     modules = estimate_linear_modules(data, config.format)
     needed_min_len = modules * MIN_SAFE_MODULE_WIDTH_MM
+    if config.format == BarcodeFormat.UPCA:
+        # UPC-A requires 9X quiet zones on each side for reliable scanning
+        min_qz_mm = max(config.quiet_zone_mm, 9.0 * MIN_SAFE_MODULE_WIDTH_MM)
+        usable_along_mm = along_len_mm - 2.0 * min_qz_mm
 
     if usable_along_mm < needed_min_len:
         eff_mod = max(0.05, usable_along_mm / max(1, modules))
@@ -214,7 +277,10 @@ class BarcodeService:
         height_px: int,
         px_per_mm: float,
     ) -> Image.Image:
-        """Draw crisp pixel-aligned bars for Code 128, Code 39, or EAN-13."""
+        """Draw crisp pixel-aligned bars for Code 128, Code 39, UPC-A, or EAN-13."""
+        if config.format == BarcodeFormat.UPCA:
+            return self._render_upca(data, config, width_px, height_px, px_per_mm)
+
         sym_map = {
             BarcodeFormat.CODE128: "code128",
             BarcodeFormat.CODE39: "code39",
@@ -279,6 +345,104 @@ class BarcodeService:
             tx = max(0, (width_px - tw) // 2 - bbox[0])
             ty = bar_area_h + max(0, (hri_h - th) // 2 - bbox[1])
             draw.text((tx, ty), data, font=font, fill="#000000")
+
+        return canvas
+
+    def _render_upca(
+        self,
+        data: str,
+        config: BarcodeConfig,
+        width_px: int,
+        height_px: int,
+        px_per_mm: float,
+    ) -> Image.Image:
+        """Render undistorted GS1 UPC-A with extended guard bars, quiet zones, and HRI digits."""
+        pattern = encode_upca_pattern(data)  # Always 95 modules
+        num_modules = len(pattern)
+        canvas = Image.new("RGB", (width_px, height_px), "#FFFFFF")
+        draw = ImageDraw.Draw(canvas)
+
+        # UPC-A requires 9X quiet zones on each side; never distort module widths unevenly
+        min_quiet_px = max(4, round(config.quiet_zone_mm * px_per_mm))
+        usable_w = max(1, width_px - 2 * min_quiet_px)
+
+        hri_h = 0
+        font = None
+        if config.show_human_readable:
+            from services.layout_service import load_pil_font
+
+            hri_font_px = max(8, min(int(height_px * 0.24), round(2.7 * px_per_mm)))
+            font = load_pil_font("Consolas", True, hri_font_px)
+            hri_h = hri_font_px + max(2, round(0.5 * px_per_mm))
+
+        data_bar_h = max(12, height_px - hri_h)
+        guard_extend_px = min(max(3, round(1.2 * px_per_mm)), max(0, hri_h // 2)) if hri_h else 0
+        guard_bar_h = min(height_px - 1, data_bar_h + guard_extend_px)
+
+        # Guard bar module index ranges:
+        # start guard (0..2), left first digit (3..9), center guard (45..49),
+        # right check digit (85..91), end guard (92..94)
+        def is_guard_module(i: int) -> bool:
+            return (0 <= i <= 9) or (45 <= i <= 49) or (85 <= i <= 94)
+
+        # Choose uniform integer module width preserving authentic 1X proportions and quiet zones
+        desired_mod_px = max(1.0, config.module_width_mm * px_per_mm)
+        max_fit_with_9x = width_px // (num_modules + 18)  # 9X quiet zone on left and right
+        max_fit_with_cfg = usable_w // num_modules
+        max_fit_mod_px = max(1, min(max_fit_with_cfg, max_fit_with_9x)) if max_fit_with_9x >= 1 else max_fit_with_cfg
+
+        if max_fit_mod_px >= 1:
+            mod_px = max(1, min(int(max_fit_mod_px), max(1, round(desired_mod_px))))
+            if mod_px < 2 and max_fit_mod_px >= 2:
+                mod_px = 2
+            total_bars_w = num_modules * mod_px
+            start_x = max(0, (width_px - total_bars_w) // 2)
+            for idx, bit in enumerate(pattern):
+                if bit == "1":
+                    x0 = start_x + idx * mod_px
+                    bar_h = guard_bar_h if (config.show_human_readable and is_guard_module(idx)) else data_bar_h
+                    draw.rectangle([x0, 0, x0 + mod_px - 1, bar_h - 1], fill="#000000")
+
+            if config.show_human_readable and font is not None:
+                left_grp = data[1:6]
+                right_grp = data[6:11]
+                first_d = data[0]
+                check_d = data[11]
+                text_y_base = data_bar_h + max(1, round(0.25 * px_per_mm))
+
+                def _draw_centered(txt: str, cx: float) -> None:
+                    bb = font.getbbox(txt)
+                    tw = max(1, bb[2] - bb[0])
+                    tx = max(0, min(width_px - tw, round(cx - tw / 2.0))) - bb[0]
+                    ty = max(0, min(height_px - (bb[3] - bb[1]) - 1, text_y_base)) - bb[1]
+                    draw.text((tx, ty), txt, font=font, fill="#000000")
+
+                # Left/right groups sit strictly between guard bars (modules 10..44 and 50..84)
+                left_cx = start_x + 27.5 * mod_px
+                right_cx = start_x + 67.5 * mod_px
+                _draw_centered(left_grp, left_cx)
+                _draw_centered(right_grp, right_cx)
+
+                # System & check digits sit in the outer quiet zones if space allows
+                if start_x >= 6 * mod_px:
+                    _draw_centered(first_d, max(4, start_x - 4.5 * mod_px))
+                    _draw_centered(check_d, min(width_px - 4, start_x + total_bars_w + 4.5 * mod_px))
+        else:
+            # Extremely narrow target: still preserve uniform proportions without horizontal distortion
+            scale = usable_w / float(num_modules)
+            start_x = min_quiet_px
+            for idx, bit in enumerate(pattern):
+                if bit == "1":
+                    x0 = round(start_x + idx * scale)
+                    x1 = max(x0, round(start_x + (idx + 1) * scale) - 1)
+                    draw.rectangle([x0, 0, x1, data_bar_h - 1], fill="#000000")
+            if config.show_human_readable and font is not None:
+                bb = font.getbbox(data)
+                tw = max(1, bb[2] - bb[0])
+                th = max(1, bb[3] - bb[1])
+                tx = max(0, (width_px - tw) // 2 - bb[0])
+                ty = data_bar_h + max(0, (hri_h - th) // 2 - bb[1])
+                draw.text((tx, ty), data, font=font, fill="#000000")
 
         return canvas
 

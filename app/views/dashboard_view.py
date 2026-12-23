@@ -1,4 +1,4 @@
-"""Main Operator Dashboard (clean two-column Print Stickers workflow)."""
+"""Operator Print Stickers screen with finalized three-part responsive layout."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Optional
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -15,12 +16,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from app.state import SmartLabelController
+from app.theme import get_alert_colors
 from app.widgets.auth_dialogs import ProductSelectionDialog
 from app.widgets.sheet_browser_dialog import ConnectedSheetDialog
 from app.widgets.status_badge import StatusBadge
@@ -31,65 +34,77 @@ from models.print_job import PrintHistoryEntry, PrintStatus
 
 
 class DashboardView(QWidget):
-    """Streamlined operator workflow: Search -> Verify Product -> Verify Sticker -> Quantity -> Print."""
+    """Three-part Operator layout:
+
+    Left (Operator section, independently scrollable when needed):
+      - Product Search
+      - Product Details
+      - Sticker Content & Barcode Status
+
+    Right (Vertically split, NOT 50:50, no scrolling during normal operation):
+      - Upper: Live 100 x 60 mm Sticker Preview (dynamically fills remaining space)
+      - Lower: Print Controls (Printer selection, Quantity input, Print button)
+    """
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._ctrl = controller
+        self._last_lookup_variant: str = "neutral"
+        self._last_printer_variant: str = "neutral"
+        self._last_print_ok: Optional[bool] = None
         self._build_ui()
         self._bind_signals()
         self._refresh_printers()
         self._update_print_button_state()
+        self._apply_responsive_dimensions()
 
     def _build_ui(self) -> None:
-        outer_root = QVBoxLayout(self)
-        outer_root.setContentsMargins(20, 14, 20, 16)
-        outer_root.setSpacing(12)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(14, 12, 14, 14)
+        outer.setSpacing(14)
 
-        # Main two-column layout
-        outer = QHBoxLayout()
-        outer.setSpacing(18)
-
-        # LEFT COLUMN: Controls
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setMinimumWidth(420)
-        left_scroll.setMaximumWidth(510)
+        # ------------------------------------------------------------------
+        # LEFT: Operator section (independently scrollable if content exceeds height)
+        # ------------------------------------------------------------------
+        self._left_scroll = QScrollArea()
+        self._left_scroll.setWidgetResizable(True)
+        self._left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._left_scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         left_container = QWidget()
         left_container.setObjectName("TransparentContainer")
         left_layout = QVBoxLayout(left_container)
         left_layout.setContentsMargins(0, 0, 4, 0)
-        left_layout.setSpacing(14)
+        left_layout.setSpacing(12)
 
-        # Card 1: Unified Search
-        step1_card = QFrame()
-        step1_card.setObjectName("Card")
-        s1 = QVBoxLayout(step1_card)
-        s1.setContentsMargins(16, 14, 16, 14)
-        s1.setSpacing(10)
+        # Product Search Card
+        search_card = QFrame()
+        search_card.setObjectName("Card")
+        sc = QVBoxLayout(search_card)
+        sc.setContentsMargins(16, 14, 16, 14)
+        sc.setSpacing(10)
 
-        s1_hdr = QHBoxLayout()
-        s1_title = QLabel("1. Enter Item No. or Product Name")
-        s1_title.setObjectName("SectionTitle")
+        sc_hdr = QHBoxLayout()
+        sc_title = QLabel("Product Search")
+        sc_title.setObjectName("SectionTitle")
         self._match_badge = StatusBadge("Ready", "neutral")
-        s1_hdr.addWidget(s1_title)
-        s1_hdr.addStretch(1)
-        s1_hdr.addWidget(self._match_badge)
-        s1.addLayout(s1_hdr)
+        sc_hdr.addWidget(sc_title)
+        sc_hdr.addStretch(1)
+        sc_hdr.addWidget(self._match_badge)
+        sc.addLayout(sc_hdr)
 
         search_row = QHBoxLayout()
         search_row.setSpacing(8)
         self._search_input = QLineEdit()
         self._search_input.setObjectName("SearchInput")
-        self._search_input.setPlaceholderText("e.g. 01291 or Cotton Shirt")
+        self._search_input.setPlaceholderText("Item No. or Product Name...")
         self._search_input.setToolTip("Exact Item No. loads directly. Partial Product Name shows matching products.")
-        self._search_btn = QPushButton("Search Product")
+        self._search_btn = QPushButton("Search")
         self._search_btn.setObjectName("PrimaryButton")
-        self._search_btn.setMinimumHeight(44)
+        self._search_btn.setMinimumHeight(40)
         search_row.addWidget(self._search_input, stretch=1)
         search_row.addWidget(self._search_btn)
-        s1.addLayout(search_row)
+        sc.addLayout(search_row)
 
         tools_row = QHBoxLayout()
         tools_row.setSpacing(8)
@@ -98,29 +113,29 @@ class DashboardView(QWidget):
         tools_row.addWidget(self._browse_btn)
         tools_row.addWidget(self._clear_btn)
         tools_row.addStretch(1)
-        s1.addLayout(tools_row)
+        sc.addLayout(tools_row)
 
         self._lookup_alert = QLabel("")
         self._lookup_alert.setWordWrap(True)
         self._lookup_alert.setVisible(False)
-        s1.addWidget(self._lookup_alert)
-        left_layout.addWidget(step1_card)
+        sc.addWidget(self._lookup_alert)
+        left_layout.addWidget(search_card)
 
-        # Card 2: Product & Sticker Content (read-only)
-        step2_card = QFrame()
-        step2_card.setObjectName("Card")
-        s2 = QVBoxLayout(step2_card)
-        s2.setContentsMargins(16, 14, 16, 14)
-        s2.setSpacing(10)
+        # Product Details & Sticker Content Card
+        details_card = QFrame()
+        details_card.setObjectName("Card")
+        dc = QVBoxLayout(details_card)
+        dc.setContentsMargins(16, 14, 16, 14)
+        dc.setSpacing(10)
 
-        s2_hdr = QHBoxLayout()
-        s2_title = QLabel("2. Product & Sticker Content")
-        s2_title.setObjectName("SectionTitle")
+        dc_hdr = QHBoxLayout()
+        dc_title = QLabel("Product Details")
+        dc_title.setObjectName("SectionTitle")
         self._line_count_badge = StatusBadge("0 of 6 lines", "neutral")
-        s2_hdr.addWidget(s2_title)
-        s2_hdr.addStretch(1)
-        s2_hdr.addWidget(self._line_count_badge)
-        s2.addLayout(s2_hdr)
+        dc_hdr.addWidget(dc_title)
+        dc_hdr.addStretch(1)
+        dc_hdr.addWidget(self._line_count_badge)
+        dc.addLayout(dc_hdr)
 
         meta_row = QHBoxLayout()
         meta_row.setSpacing(10)
@@ -130,129 +145,196 @@ class DashboardView(QWidget):
         lbl_item = QLabel("ITEM NO.")
         lbl_item.setObjectName("FieldLabel")
         self._item_no_field = QLineEdit()
+        self._item_no_field.setObjectName("MonoInput")
         self._item_no_field.setReadOnly(True)
         self._item_no_field.setPlaceholderText("—")
-        self._item_no_field.setMaximumWidth(135)
-        self._item_no_field.setStyleSheet("font-family: Consolas, monospace; font-weight: 700; font-size: 14px;")
+        self._item_no_field.setMaximumWidth(130)
         item_col.addWidget(lbl_item)
         item_col.addWidget(self._item_no_field)
 
         name_col = QVBoxLayout()
         name_col.setSpacing(3)
-        lbl_name = QLabel("PRODUCT NAME (READ-ONLY)")
+        lbl_name = QLabel("PRODUCT NAME")
         lbl_name.setObjectName("FieldLabel")
         self._product_name_field = QLineEdit()
+        self._product_name_field.setObjectName("BoldInput")
         self._product_name_field.setReadOnly(True)
         self._product_name_field.setPlaceholderText("—")
-        self._product_name_field.setStyleSheet("font-weight: 700; font-size: 14px;")
         name_col.addWidget(lbl_name)
         name_col.addWidget(self._product_name_field)
 
         meta_row.addLayout(item_col)
         meta_row.addLayout(name_col, stretch=1)
-        s2.addLayout(meta_row)
+        dc.addLayout(meta_row)
 
-        # Barcode availability row
-        bc_row = QHBoxLayout()
-        bc_row.setSpacing(8)
-        bc_lbl = QLabel("BARCODE NO.")
+        # Barcode Status block
+        bc_box = QFrame()
+        bc_box.setObjectName("SubCard")
+        bc_outer = QVBoxLayout(bc_box)
+        bc_outer.setContentsMargins(10, 8, 10, 8)
+        bc_outer.setSpacing(5)
+
+        bc_hdr = QHBoxLayout()
+        bc_lbl = QLabel("BARCODE STATUS")
         bc_lbl.setObjectName("FieldLabel")
-        self._barcode_no_field = QLineEdit()
-        self._barcode_no_field.setReadOnly(True)
-        self._barcode_no_field.setPlaceholderText("—")
-        self._barcode_no_field.setStyleSheet("font-family: Consolas, monospace; font-weight: 700;")
         self._barcode_status_badge = StatusBadge("No Product", "neutral")
-        bc_row.addWidget(bc_lbl)
-        bc_row.addWidget(self._barcode_no_field, stretch=1)
-        bc_row.addWidget(self._barcode_status_badge)
-        s2.addLayout(bc_row)
+        bc_hdr.addWidget(bc_lbl)
+        bc_hdr.addStretch(1)
+        bc_hdr.addWidget(self._barcode_status_badge)
+        bc_outer.addLayout(bc_hdr)
+
+        self._barcode_no_field = QLineEdit()
+        self._barcode_no_field.setObjectName("MonoInput")
+        self._barcode_no_field.setReadOnly(True)
+        self._barcode_no_field.setPlaceholderText("Assigned Barcode No. will appear here")
+        bc_outer.addWidget(self._barcode_no_field)
+        dc.addWidget(bc_box)
 
         # Populated sticker lines
+        lines_lbl = QLabel("STICKER TEXT")
+        lines_lbl.setObjectName("FieldLabel")
+        dc.addWidget(lines_lbl)
+
         self._lines_container = QVBoxLayout()
         self._lines_container.setSpacing(6)
         ph = QLabel("Line 1 (Header) and populated Lines 2–6 will appear here.")
         ph.setObjectName("PageSubtitle")
+        ph.setWordWrap(True)
         self._lines_container.addWidget(ph)
-        s2.addLayout(self._lines_container)
-        left_layout.addWidget(step2_card)
+        dc.addLayout(self._lines_container)
 
-        # Card 3: Quantity & Print
-        step3_card = QFrame()
-        step3_card.setObjectName("Card")
-        s3 = QVBoxLayout(step3_card)
-        s3.setContentsMargins(16, 14, 16, 14)
-        s3.setSpacing(10)
+        left_layout.addWidget(details_card)
+        left_layout.addStretch(1)
 
-        s3_title = QLabel("3. Quantity & Print")
-        s3_title.setObjectName("SectionTitle")
-        s3.addWidget(s3_title)
+        self._left_scroll.setWidget(left_container)
+        outer.addWidget(self._left_scroll)
 
-        # Destination printer selection (Operator-safe: no Admin printer settings exposed)
-        pr_hdr = QHBoxLayout()
-        pr_hdr.setSpacing(8)
-        pr_lbl = QLabel("DESTINATION PRINTER")
-        pr_lbl.setObjectName("FieldLabel")
+        # ------------------------------------------------------------------
+        # RIGHT: Upper Sticker Preview + Lower Print Controls (NO scrolling, NOT 50:50)
+        # ------------------------------------------------------------------
+        self._right_panel = QWidget()
+        self._right_panel.setObjectName("TransparentContainer")
+        right_layout = QVBoxLayout(self._right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(12)
+
+        # Upper: Live Sticker Preview (receives remaining majority of vertical space)
+        self._preview_widget = StickerPreviewWidget(
+            preview_service=self._ctrl.preview_service,
+            show_designer_controls=False,
+            default_show_guides=False,
+            auto_fit_viewport=True,
+        )
+        self._preview_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        right_layout.addWidget(self._preview_widget, stretch=1)
+
+        # Lower: Print Controls (compact, always visible, never overlaps preview)
+        self._print_controls_card = QFrame()
+        self._print_controls_card.setObjectName("Card")
+        self._print_controls_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        pc = QVBoxLayout(self._print_controls_card)
+        pc.setContentsMargins(16, 12, 16, 12)
+        pc.setSpacing(8)
+
+        pc_hdr = QHBoxLayout()
+        pc_title = QLabel("Print Controls")
+        pc_title.setObjectName("SectionTitle")
         self._printer_status_badge = StatusBadge("Checking...", "neutral")
-        pr_hdr.addWidget(pr_lbl)
-        pr_hdr.addStretch(1)
-        pr_hdr.addWidget(self._printer_status_badge)
-        s3.addLayout(pr_hdr)
+        pc_hdr.addWidget(pc_title)
+        pc_hdr.addStretch(1)
+        pc_hdr.addWidget(self._printer_status_badge)
+        pc.addLayout(pc_hdr)
 
+        # Destination printer selector + status message
         pr_row = QHBoxLayout()
         pr_row.setSpacing(8)
+        pr_lbl = QLabel("PRINTER")
+        pr_lbl.setObjectName("FieldLabel")
+        pr_lbl.setFixedWidth(56)
         self._printer_combo = QComboBox()
-        self._printer_combo.setToolTip("Select destination Windows printer for print jobs.")
+        self._printer_combo.setToolTip("Select an installed Windows printer driver for subsequent print jobs.")
         self._refresh_printers_btn = QPushButton("Refresh")
         self._refresh_printers_btn.setToolTip("Re-scan available Windows printers")
+        pr_row.addWidget(pr_lbl)
         pr_row.addWidget(self._printer_combo, stretch=1)
         pr_row.addWidget(self._refresh_printers_btn)
-        s3.addLayout(pr_row)
+        pc.addLayout(pr_row)
 
         self._printer_status_msg = QLabel("")
         self._printer_status_msg.setWordWrap(True)
         self._printer_status_msg.setVisible(False)
-        s3.addWidget(self._printer_status_msg)
+        pc.addWidget(self._printer_status_msg)
 
-        qty_row = QHBoxLayout()
-        qty_row.setSpacing(12)
-        qty_col = QVBoxLayout()
-        qty_col.setSpacing(3)
-        lbl_qty = QLabel("NUMBER OF STICKERS")
+        # Quantity & Print button row
+        action_row = QHBoxLayout()
+        action_row.setSpacing(12)
+
+        qty_wrap = QHBoxLayout()
+        qty_wrap.setSpacing(8)
+        lbl_qty = QLabel("QUANTITY")
         lbl_qty.setObjectName("FieldLabel")
         self._qty_spin = QSpinBox()
         self._qty_spin.setObjectName("QuantityInput")
         self._qty_spin.setRange(1, 10000)
         self._qty_spin.setValue(1)
-        self._qty_spin.setMinimumWidth(115)
-        qty_col.addWidget(lbl_qty)
-        qty_col.addWidget(self._qty_spin)
-        qty_row.addLayout(qty_col)
+        self._qty_spin.setMinimumWidth(112)
+        qty_wrap.addWidget(lbl_qty)
+        qty_wrap.addWidget(self._qty_spin)
+        action_row.addLayout(qty_wrap)
 
-        self._print_btn = QPushButton("PRINT 1 STICKER")
+        self._print_btn = QPushButton("Print 1 Sticker")
         self._print_btn.setObjectName("PrimaryButton")
-        self._print_btn.setMinimumHeight(54)
+        self._print_btn.setMinimumHeight(44)
         self._print_btn.setEnabled(False)
-        qty_row.addWidget(self._print_btn, stretch=1)
-        s3.addLayout(qty_row)
+        action_row.addWidget(self._print_btn, stretch=1)
+        pc.addLayout(action_row)
 
         self._print_feedback = QLabel("")
         self._print_feedback.setWordWrap(True)
         self._print_feedback.setVisible(False)
-        s3.addWidget(self._print_feedback)
-        left_layout.addWidget(step3_card)
+        pc.addWidget(self._print_feedback)
 
-        left_layout.addStretch(1)
-        left_scroll.setWidget(left_container)
-        outer.addWidget(left_scroll)
+        right_layout.addWidget(self._print_controls_card, stretch=0)
+        outer.addWidget(self._right_panel, stretch=1)
 
-        # RIGHT COLUMN: Live 100 x 60 mm Monochrome 3-Zone Preview
-        self._preview_widget = StickerPreviewWidget(
-            preview_service=self._ctrl.preview_service,
-            show_designer_controls=False,
-            default_show_guides=False,
+    def _apply_responsive_dimensions(self) -> None:
+        """Dynamically size Left Operator section and Right vertical split from window size."""
+        w = max(self.width(), 960)
+        h = max(self.height(), 560)
+
+        # Left column gets ~36–39% of width, clamped to readable range
+        target_left_w = max(350, min(500, int(w * 0.37)))
+        self._left_scroll.setFixedWidth(target_left_w)
+
+        # Ensure right Print Controls stays compact (never 50:50) while always fully visible
+        self._print_controls_card.adjustSize()
+        natural_ctrl_h = max(142, self._print_controls_card.sizeHint().height())
+        max_ctrl_h = max(142, int(h * 0.36))
+        self._print_controls_card.setMaximumHeight(max_ctrl_h)
+        if natural_ctrl_h <= max_ctrl_h:
+            self._print_controls_card.setMinimumHeight(natural_ctrl_h)
+        else:
+            self._print_controls_card.setMinimumHeight(max_ctrl_h)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._apply_responsive_dimensions()
+
+    def refresh_theme_styles(self) -> None:
+        self._preview_widget.refresh_theme_styles()
+        if self._lookup_alert.isVisible():
+            self._show_lookup_alert(self._lookup_alert.text(), self._last_lookup_variant)
+        if self._printer_status_msg.isVisible():
+            self._style_banner(self._printer_status_msg, self._last_printer_variant)
+        if self._print_feedback.isVisible() and self._last_print_ok is not None:
+            self._show_print_feedback(self._print_feedback.text(), self._last_print_ok)
+
+    def _style_banner(self, label: QLabel, variant: str) -> None:
+        bg, fg, border = get_alert_colors(variant)
+        label.setStyleSheet(
+            f"background-color: {bg}; color: {fg}; border: 1px solid {border}; "
+            "border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600;"
         )
-        outer.addWidget(self._preview_widget, stretch=1)
-        outer_root.addLayout(outer, stretch=1)
 
     def _bind_signals(self) -> None:
         self._search_input.returnPressed.connect(self.perform_search)
@@ -286,12 +368,15 @@ class DashboardView(QWidget):
     def _on_clear(self) -> None:
         self._search_input.clear()
         self._print_feedback.setVisible(False)
+        self._last_print_ok = None
         self._ctrl.clear_current_product()
+        self._apply_responsive_dimensions()
         self.focus_search_input()
 
     def perform_search(self) -> None:
         query = self._search_input.text().strip()
         self._print_feedback.setVisible(False)
+        self._last_print_ok = None
         if not query:
             self._show_lookup_alert("Please enter an Item No. or Product Name.", "warning")
             self._ctrl.clear_current_product()
@@ -318,7 +403,6 @@ class DashboardView(QWidget):
             self._show_lookup_alert(f"Could not search product: {exc}", "error")
             return
 
-        # Multiple partial Product Name matches -> present clear selection dialog
         if result.found and result.product is None and len(result.matches) > 1:
             dlg = ProductSelectionDialog(query, result.matches, parent=self)
             if dlg.exec() and dlg.selected_product is not None:
@@ -326,17 +410,9 @@ class DashboardView(QWidget):
                 self._ctrl.select_product(dlg.selected_product)
 
     def _show_lookup_alert(self, message: str, variant: str) -> None:
-        styles = {
-            "error": ("#FFDAD6", "#93000A", "#FCA5A5"),
-            "warning": ("#FEF3C7", "#78350F", "#FCD34D"),
-            "success": ("#DCFCE7", "#14532D", "#86EFAC"),
-        }
-        bg, fg, border = styles.get(variant, styles["warning"])
+        self._last_lookup_variant = variant
         self._lookup_alert.setText(message)
-        self._lookup_alert.setStyleSheet(
-            f"background-color: {bg}; color: {fg}; border: 1px solid {border}; "
-            "border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 600;"
-        )
+        self._style_banner(self._lookup_alert, variant)
         self._lookup_alert.setVisible(True)
 
     def _clear_lines_ui(self) -> None:
@@ -364,6 +440,7 @@ class DashboardView(QWidget):
             self._line_count_badge.set_status("0 of 6 lines", "neutral")
             ph = QLabel("Line 1 (Header) and populated Lines 2–6 will appear here.")
             ph.setObjectName("PageSubtitle")
+            ph.setWordWrap(True)
             self._lines_container.addWidget(ph)
             self._preview_widget.set_plan(None)
             self._update_print_button_state()
@@ -384,8 +461,7 @@ class DashboardView(QWidget):
             self._update_print_button_state()
             return
 
-        # Matched product
-        self._match_badge.set_status("Product Found", "success")
+        self._match_badge.set_status("Found", "success")
         self._item_no_field.setText(product.item_no)
         self._product_name_field.setText(product.product_name or "(MISSING PRODUCT NAME)")
         self._barcode_no_field.setText(product.barcode_no or "Not assigned")
@@ -393,13 +469,13 @@ class DashboardView(QWidget):
         if not bc_cfg.enabled:
             self._barcode_status_badge.set_status("Disabled", "neutral")
         elif product.barcode_status == "valid" and product.barcode_no:
-            self._barcode_status_badge.set_status("Barcode Ready", "success")
+            self._barcode_status_badge.set_status("Ready", "success")
         elif product.barcode_status == "duplicate":
             self._barcode_status_badge.set_status("Duplicate", "warning")
         elif product.barcode_status == "invalid":
-            self._barcode_status_badge.set_status("Invalid Format", "error")
+            self._barcode_status_badge.set_status("Invalid", "error")
         else:
-            self._barcode_status_badge.set_status("Missing Barcode", "warning")
+            self._barcode_status_badge.set_status("Missing", "warning")
 
         warnings = list(lookup.warnings)
         if plan and plan.warnings:
@@ -410,7 +486,7 @@ class DashboardView(QWidget):
         if warnings:
             self._show_lookup_alert(" • ".join(warnings), "warning")
         else:
-            self._show_lookup_alert("Product found. Please verify the sticker preview before printing.", "success")
+            self._show_lookup_alert("Product loaded. Verify the live preview before printing.", "success")
 
         count = product.populated_count
         self._line_count_badge.set_status(
@@ -420,7 +496,7 @@ class DashboardView(QWidget):
 
         if not product.populated_lines:
             empty_lbl = QLabel("All sticker lines (Line 1–Line 6) are empty.")
-            empty_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600; background: transparent;")
+            empty_lbl.setObjectName("ErrorText")
             self._lines_container.addWidget(empty_lbl)
         else:
             for sline in product.populated_lines:
@@ -434,7 +510,7 @@ class DashboardView(QWidget):
                 tag = StatusBadge(tag_txt, "info" if sline.line_number == 1 else "neutral")
                 tag.setFixedWidth(92)
                 val_lbl = QLabel(sline.text)
-                val_lbl.setStyleSheet("font-weight: 600; color: #1A1B23; background: transparent;")
+                val_lbl.setObjectName("LineContentText")
                 val_lbl.setWordWrap(True)
                 rl.addWidget(tag)
                 rl.addWidget(val_lbl, stretch=1)
@@ -457,14 +533,13 @@ class DashboardView(QWidget):
             self._printer_combo.addItem("— Select Windows Printer —", "")
             found_configured = False
             for info in discovered:
-                tag = " [TSC]" if info.likely_tsc else ""
-                self._printer_combo.addItem(f"{info.name}{tag} ({info.status_text})", info.name)
+                self._printer_combo.addItem(f"{info.name} ({info.status_text})", info.name)
                 if configured and info.name == configured:
                     found_configured = True
 
             if configured and not found_configured:
-                # Keep the configured printer selected without silently switching
-                self._printer_combo.addItem(f"{configured} (Unavailable / Disconnected)", configured)
+                # Never silently switch away from the selected printer
+                self._printer_combo.addItem(f"{configured} (Unavailable)", configured)
 
             if configured:
                 idx = self._printer_combo.findData(configured)
@@ -476,20 +551,19 @@ class DashboardView(QWidget):
             self._printer_combo.blockSignals(False)
 
         self._update_printer_status_ui(configured, discovered)
+        self._apply_responsive_dimensions()
 
     def _update_printer_status_ui(self, printer_name: str, discovered: Optional[list] = None) -> None:
         p_cfg = self._ctrl.settings.printer
         if not printer_name:
             if p_cfg.simulate_if_no_printer:
-                self._printer_status_badge.set_status("Simulation Mode", "warning")
+                self._printer_status_badge.set_status("Simulation", "warning")
                 self._printer_status_msg.setVisible(False)
             else:
                 self._printer_status_badge.set_status("No Printer", "warning")
-                self._printer_status_msg.setText("No printer selected. Choose an available Windows printer above.")
-                self._printer_status_msg.setStyleSheet(
-                    "background-color: #FEF3C7; color: #78350F; border: 1px solid #F59E0B; "
-                    "border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 600;"
-                )
+                self._last_printer_variant = "warning"
+                self._printer_status_msg.setText("Select an available Windows printer above.")
+                self._style_banner(self._printer_status_msg, "warning")
                 self._printer_status_msg.setVisible(True)
             return
 
@@ -497,25 +571,19 @@ class DashboardView(QWidget):
         info = next((p for p in printers if p.name == printer_name), None)
         if info is None:
             self._printer_status_badge.set_status("Unavailable", "error")
+            self._last_printer_variant = "error"
             self._printer_status_msg.setText(
-                f"Selected printer '{printer_name}' is unavailable or disconnected. "
-                "Check the connection or select another printer."
+                f"Selected printer '{printer_name}' is unavailable or disconnected."
             )
-            self._printer_status_msg.setStyleSheet(
-                "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; "
-                "border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 600;"
-            )
+            self._style_banner(self._printer_status_msg, "error")
             self._printer_status_msg.setVisible(True)
         elif not info.is_online:
             self._printer_status_badge.set_status(info.status_text, "error")
+            self._last_printer_variant = "error"
             self._printer_status_msg.setText(
-                f"Selected printer '{printer_name}' is currently {info.status_text}. "
-                "Check power, cable, and label media."
+                f"Printer '{printer_name}' is currently {info.status_text}."
             )
-            self._printer_status_msg.setStyleSheet(
-                "background-color: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; "
-                "border-radius: 6px; padding: 6px 8px; font-size: 12px; font-weight: 600;"
-            )
+            self._style_banner(self._printer_status_msg, "error")
             self._printer_status_msg.setVisible(True)
         else:
             self._printer_status_badge.set_status("Ready", "success")
@@ -534,8 +602,8 @@ class DashboardView(QWidget):
 
     def _update_print_button_state(self) -> None:
         qty = self._qty_spin.value()
-        unit = "STICKER" if qty == 1 else "STICKERS"
-        self._print_btn.setText(f"PRINT {qty} {unit}")
+        unit = "Sticker" if qty == 1 else "Stickers"
+        self._print_btn.setText(f"Print {qty} {unit}")
 
         product = self._ctrl.current_product
         plan = self._ctrl.current_plan
@@ -576,7 +644,7 @@ class DashboardView(QWidget):
                 QMessageBox.warning(
                     self,
                     "Barcode Required",
-                    f"Item No. '{product.item_no}' has no valid Barcode No. in the product worksheet.\n"
+                    f"Item No. '{product.item_no}' has no valid Barcode No. in Product Master.\n"
                     "Printing is blocked by administrator policy.",
                 )
                 return
@@ -619,7 +687,7 @@ class DashboardView(QWidget):
             QMessageBox.critical(self, "Printer Unavailable", exc.user_message)
             return
 
-        printer_label = p_cfg.printer_name or "Simulated TSC Printer"
+        printer_label = p_cfg.printer_name or "Simulated Thermal Printer"
         if p_cfg.confirm_before_print:
             bc_line = f"Barcode No.: {printed_barcode}\n" if printed_barcode else "Barcode No.: None\n"
             confirm = QMessageBox.question(
@@ -707,15 +775,8 @@ class DashboardView(QWidget):
         self._ctrl.history_updated.emit()
 
     def _show_print_feedback(self, message: str, success: bool) -> None:
-        if success:
-            self._print_feedback.setStyleSheet(
-                "background-color: #DCFCE7; color: #14532D; border: 1px solid #86EFAC; "
-                "border-radius: 8px; padding: 8px 10px; font-weight: 600;"
-            )
-        else:
-            self._print_feedback.setStyleSheet(
-                "background-color: #FFDAD6; color: #93000A; border: 1px solid #FCA5A5; "
-                "border-radius: 8px; padding: 8px 10px; font-weight: 600;"
-            )
+        self._last_print_ok = success
+        self._style_banner(self._print_feedback, "success" if success else "error")
         self._print_feedback.setText(message)
         self._print_feedback.setVisible(True)
+        self._apply_responsive_dimensions()

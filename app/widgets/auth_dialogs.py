@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.animations import animate_dialog_open
 from models.product import ProductRecord
 from services.auth_service import AuthService, MIN_PASSWORD_LENGTH
 
@@ -69,7 +70,7 @@ class AdminSetupDialog(QDialog):
         root.addWidget(self._pw2)
 
         self._error_lbl = QLabel("")
-        self._error_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600; background: transparent;")
+        self._error_lbl.setObjectName("ErrorText")
         self._error_lbl.setWordWrap(True)
         self._error_lbl.setVisible(False)
         root.addWidget(self._error_lbl)
@@ -84,6 +85,10 @@ class AdminSetupDialog(QDialog):
         btns.addWidget(cancel_btn)
         btns.addWidget(save_btn)
         root.addLayout(btns)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        animate_dialog_open(self)
 
     def _on_submit(self) -> None:
         p1 = self._pw1.text()
@@ -141,7 +146,7 @@ class AdminLoginDialog(QDialog):
         root.addWidget(self._pw_input)
 
         self._error_lbl = QLabel("")
-        self._error_lbl.setStyleSheet("color: #BA1A1A; font-weight: 600; background: transparent;")
+        self._error_lbl.setObjectName("ErrorText")
         self._error_lbl.setVisible(False)
         root.addWidget(self._error_lbl)
 
@@ -155,6 +160,10 @@ class AdminLoginDialog(QDialog):
         btns.addWidget(cancel_btn)
         btns.addWidget(login_btn)
         root.addLayout(btns)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        animate_dialog_open(self)
 
     def _on_login(self) -> None:
         if self._auth.unlock_admin(self._pw_input.text()):
@@ -235,6 +244,10 @@ class ProductSelectionDialog(QDialog):
         btns.addWidget(cancel_btn)
         btns.addWidget(select_btn)
         root.addLayout(btns)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        animate_dialog_open(self)
 
     def _accept_selected(self) -> None:
         rows = self._table.selectionModel().selectedRows()

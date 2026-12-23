@@ -1,4 +1,4 @@
-"""Application Settings, Security, Password Management, and Audit Log view."""
+"""Application Settings, Appearance Theme, Security, Password Management, and Audit Log view."""
 
 from __future__ import annotations
 
@@ -28,9 +28,11 @@ from PySide6.QtWidgets import (
 )
 
 from app.state import SmartLabelController
+from app.widgets.icon_factory import make_nav_icon
 from app.widgets.status_badge import StatusBadge
 from config.constants import APP_NAME, APP_VERSION, get_runtime_data_dir
 from models.exceptions import SmartLabelError
+from models.settings import ThemeMode
 from services.auth_service import MIN_PASSWORD_LENGTH
 from services.shortcut_service import (
     create_desktop_shortcut,
@@ -43,8 +45,102 @@ from services.shortcut_service import (
 )
 
 
+class _ThemePreviewCard(QFrame):
+    """Clickable theme preview card styled to match the Light / Dark / Auto visual direction."""
+
+    def __init__(self, mode: ThemeMode, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.mode = mode
+        self._selected = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._callback = None
+        self._build_ui()
+
+    def set_on_click(self, callback) -> None:
+        self._callback = callback
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and callable(self._callback):
+            self._callback(self.mode)
+        super().mousePressEvent(event)
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(8)
+
+        if self.mode == ThemeMode.LIGHT:
+            hdr = QHBoxLayout()
+            title = QLabel("Light")
+            title.setStyleSheet("font-size: 14px; font-weight: 700; color: #111827; background: transparent;")
+            icon_lbl = QLabel()
+            icon_lbl.setPixmap(make_nav_icon("sun", "#1D4ED8", size=18).pixmap(18, 18))
+            hdr.addWidget(title)
+            hdr.addStretch(1)
+            hdr.addWidget(icon_lbl)
+            root.addLayout(hdr)
+
+            brand = QLabel("SmartLabel")
+            brand.setStyleSheet("font-size: 19px; font-weight: 700; color: #1E3A8A; background: transparent;")
+            root.addWidget(brand)
+
+            pill = QLabel("Print Stickers")
+            pill.setStyleSheet(
+                "background-color: #EAF1FF; color: #1D4ED8; font-weight: 700; font-size: 13px; "
+                "border-radius: 8px; padding: 8px 12px;"
+            )
+            root.addWidget(pill)
+
+            desc = QLabel("White background · Blue accents")
+            desc.setStyleSheet("font-size: 12px; color: #475569; background: transparent;")
+            root.addWidget(desc)
+        else:
+            hdr = QHBoxLayout()
+            title = QLabel("Dark")
+            title.setStyleSheet("font-size: 14px; font-weight: 700; color: #F9FAFB; background: transparent;")
+            icon_lbl = QLabel()
+            icon_lbl.setPixmap(make_nav_icon("moon", "#F2C94C", size=18).pixmap(18, 18))
+            hdr.addWidget(title)
+            hdr.addStretch(1)
+            hdr.addWidget(icon_lbl)
+            root.addLayout(hdr)
+
+            brand = QLabel("SmartLabel")
+            brand.setStyleSheet("font-size: 19px; font-weight: 700; color: #F5D05A; background: transparent;")
+            root.addWidget(brand)
+
+            pill = QLabel("Print Stickers")
+            pill.setStyleSheet(
+                "background-color: #2B2512; color: #F5D05A; font-weight: 700; font-size: 13px; "
+                "border-radius: 8px; padding: 8px 12px;"
+            )
+            root.addWidget(pill)
+
+            desc = QLabel("Dark background · Yellow accents")
+            desc.setStyleSheet("font-size: 12px; color: #CBD5E1; background: transparent;")
+            root.addWidget(desc)
+
+        self._apply_card_border()
+
+    def set_selected(self, selected: bool) -> None:
+        self._selected = selected
+        self._apply_card_border()
+
+    def _apply_card_border(self) -> None:
+        if self.mode == ThemeMode.LIGHT:
+            bg = "#FFFFFF"
+            border = "2px solid #1D4ED8" if self._selected else "1px solid #CBD5E1"
+        else:
+            bg = "#121316"
+            border = "2px solid #F2C94C" if self._selected else "1px solid #2A2E39"
+        self.setStyleSheet(
+            f"QFrame {{ background-color: {bg}; border: {border}; border-radius: 12px; }}"
+            "QLabel { border: none; }"
+        )
+
+
 class AppSettingsView(QWidget):
-    """Workflow preferences, security settings, password change, audit log, and logs."""
+    """Appearance theme, workflow policy, security settings, password change, and audit log."""
 
     def __init__(self, controller: SmartLabelController, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -52,6 +148,7 @@ class AppSettingsView(QWidget):
         self._build_ui()
         self._load_settings()
         self._ctrl.audit_updated.connect(self.refresh_audit_log)
+        self._ctrl.theme_changed.connect(self._on_theme_changed)
 
     def _build_ui(self) -> None:
         scroll = QScrollArea()
@@ -61,6 +158,54 @@ class AppSettingsView(QWidget):
         root = QVBoxLayout(content)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(14)
+
+        # Appearance / Theme Card (matches finalized Light / Dark / Auto design)
+        theme_card = QFrame()
+        theme_card.setObjectName("Card")
+        tc = QVBoxLayout(theme_card)
+        tc.setContentsMargins(18, 16, 18, 16)
+        tc.setSpacing(12)
+
+        t_hdr = QLabel("Appearance")
+        t_hdr.setObjectName("SectionTitle")
+        tc.addWidget(t_hdr)
+
+        cards_row = QHBoxLayout()
+        cards_row.setSpacing(12)
+        self._light_card = _ThemePreviewCard(ThemeMode.LIGHT)
+        self._light_card.set_on_click(self._select_theme)
+        self._dark_card = _ThemePreviewCard(ThemeMode.DARK)
+        self._dark_card.set_on_click(self._select_theme)
+        cards_row.addWidget(self._light_card, stretch=1)
+        cards_row.addWidget(self._dark_card, stretch=1)
+        tc.addLayout(cards_row)
+
+        self._auto_card = QFrame()
+        self._auto_card.setObjectName("ThemeOptionCard")
+        self._auto_card.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._auto_card.mousePressEvent = self._on_auto_card_clicked  # type: ignore[method-assign]
+        ac_layout = QVBoxLayout(self._auto_card)
+        ac_layout.setContentsMargins(14, 12, 14, 12)
+        ac_layout.setSpacing(4)
+
+        auto_top = QHBoxLayout()
+        auto_title = QLabel("Auto")
+        auto_title.setObjectName("SectionTitle")
+        self._auto_badge = StatusBadge("Follows system theme", "info")
+        auto_top.addWidget(auto_title)
+        auto_top.addStretch(1)
+        auto_top.addWidget(self._auto_badge)
+        ac_layout.addLayout(auto_top)
+
+        auto_desc = QLabel(
+            "Automatically follows the Windows light/dark appearance setting. "
+            "Switching themes never changes sticker print colours, dimensions, or layout."
+        )
+        auto_desc.setObjectName("PageSubtitle")
+        auto_desc.setWordWrap(True)
+        ac_layout.addWidget(auto_desc)
+        tc.addWidget(self._auto_card)
+        root.addWidget(theme_card)
 
         # Workflow & Security Policy Card
         pref_card = QFrame()
@@ -90,7 +235,7 @@ class AppSettingsView(QWidget):
         timeout_row.setSpacing(8)
         timeout_row.addWidget(self._auto_lock_input)
         timeout_unit_lbl = QLabel("minutes")
-        timeout_unit_lbl.setStyleSheet("font-weight: 500; background: transparent;")
+        timeout_unit_lbl.setObjectName("LineContentText")
         timeout_row.addWidget(timeout_unit_lbl)
         timeout_row.addStretch(1)
 
@@ -285,6 +430,30 @@ class AppSettingsView(QWidget):
         self.refresh_audit_log()
         self._load_logs()
 
+    def _on_auto_card_clicked(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._select_theme(ThemeMode.AUTO)
+
+    def _select_theme(self, mode: ThemeMode) -> None:
+        self._ctrl.set_theme_mode(mode)
+        self._sync_theme_selection()
+
+    def _on_theme_changed(self, _mode_val: str) -> None:
+        self._sync_theme_selection()
+
+    def _sync_theme_selection(self) -> None:
+        mode = self._ctrl.settings.theme_mode
+        self._light_card.set_selected(mode == ThemeMode.LIGHT)
+        self._dark_card.set_selected(mode == ThemeMode.DARK)
+        self._auto_card.setProperty("selected", "true" if mode == ThemeMode.AUTO else "false")
+        self._auto_card.style().unpolish(self._auto_card)
+        self._auto_card.style().polish(self._auto_card)
+
+    def refresh_theme_styles(self) -> None:
+        self._auto_badge.refresh_theme()
+        self._shortcut_badge.refresh_theme()
+        self._sync_theme_selection()
+
     def _load_settings(self) -> None:
         s = self._ctrl.settings
         self._auto_lock_input.setText(str(s.security.auto_lock_minutes))
@@ -294,6 +463,7 @@ class AppSettingsView(QWidget):
         self._allow_op_history_chk.setChecked(s.security.allow_operator_history)
         self._shortcut_exe_input.setText(s.shortcut_executable_path)
         self._shortcut_icon_input.setText(s.shortcut_icon_path)
+        self._sync_theme_selection()
         self._refresh_shortcut_status()
 
     def _save_settings(self) -> None:

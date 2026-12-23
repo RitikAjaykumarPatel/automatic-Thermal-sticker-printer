@@ -26,6 +26,7 @@ class VerticalAlignment(str, Enum):
 class BarcodeFormat(str, Enum):
     CODE128 = "code128"
     CODE39 = "code39"
+    UPCA = "upca"
     EAN13 = "ean13"
     QR = "qr"
 
@@ -35,6 +36,16 @@ class BarcodeRotation(int, Enum):
     DEG_90_CCW = 90
     DEG_180 = 180
     DEG_90_CW = 270
+
+
+def default_rotation_for_format(fmt: BarcodeFormat) -> BarcodeRotation:
+    """Return default barcode rotation for the selected symbology.
+
+    Admins may override this manually in Barcode Settings or Sticker Designer.
+    """
+    if fmt == BarcodeFormat.QR:
+        return BarcodeRotation.DEG_0
+    return BarcodeRotation.DEG_90_CCW
 
 
 class BarcodePosition(str, Enum):

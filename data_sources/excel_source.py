@@ -169,7 +169,7 @@ def _parse_horizontal_alignment(horiz: object) -> Optional[TextAlignment]:
     key = horiz.strip().lower()
     if key == "left":
         return TextAlignment.LEFT
-    if key == "center":
+    if key in ("center", "centercontinuous"):
         return TextAlignment.CENTER
     if key == "right":
         return TextAlignment.RIGHT

@@ -34,6 +34,7 @@ from models.layout import (
     MissingBarcodePolicy,
     TextAlignment,
     VerticalAlignment,
+    default_rotation_for_format,
 )
 from models.product import ProductRecord, StickerLine
 
@@ -306,12 +307,12 @@ class StickerDesignerView(QWidget):
         self._bc_format = QComboBox()
         self._bc_format.addItem("Code 128 Barcode", BarcodeFormat.CODE128.value)
         self._bc_format.addItem("Code 39 Barcode", BarcodeFormat.CODE39.value)
-        self._bc_format.addItem("EAN-13 (13 digits + checksum)", BarcodeFormat.EAN13.value)
-        self._bc_format.addItem("QR Code (Optional)", BarcodeFormat.QR.value)
+        self._bc_format.addItem("UPC-A (12 digits + check digit)", BarcodeFormat.UPCA.value)
+        self._bc_format.addItem("QR Code", BarcodeFormat.QR.value)
 
         self._bc_rotation = QComboBox()
-        self._bc_rotation.addItem("90° Anticlockwise (Default)", BarcodeRotation.DEG_90_CCW.value)
-        self._bc_rotation.addItem("0° (Horizontal)", BarcodeRotation.DEG_0.value)
+        self._bc_rotation.addItem("90° Anticlockwise (Default for linear)", BarcodeRotation.DEG_90_CCW.value)
+        self._bc_rotation.addItem("0° (Default for QR / Horizontal)", BarcodeRotation.DEG_0.value)
         self._bc_rotation.addItem("180° (Inverted)", BarcodeRotation.DEG_180.value)
         self._bc_rotation.addItem("90° Clockwise", BarcodeRotation.DEG_90_CW.value)
 
@@ -328,8 +329,8 @@ class StickerDesignerView(QWidget):
         self._bc_policy.addItem("Warn & Print Without Barcode", MissingBarcodePolicy.WARN_AND_PRINT_WITHOUT.value)
         self._bc_policy.addItem("Block Printing If Missing/Invalid", MissingBarcodePolicy.BLOCK_PRINT.value)
 
-        source_lbl = QLabel("Barcode No. column in the product worksheet")
-        source_lbl.setStyleSheet("font-weight: 700; color: #0037B0; background: transparent;")
+        source_lbl = QLabel("Barcode No. column in Product Master")
+        source_lbl.setObjectName("AccentText")
 
         f.addRow("", self._bc_enabled)
         f.addRow("Data Source:", source_lbl)
@@ -357,7 +358,7 @@ class StickerDesignerView(QWidget):
         f.addRow("Preview Scaling:", self._gen_preview_scale)
         f.addRow("", self._gen_excel_fmt)
         f.addRow("", self._gen_lock)
-        note = QLabel("Print offsets (X/Y) are configured in Printer Settings. Both Preview and TSC Printing share one exact rendering engine.")
+        note = QLabel("Print offsets (X/Y) are configured in Printer Settings. Both Preview and printing share one exact rendering engine.")
         note.setObjectName("PageSubtitle")
         note.setWordWrap(True)
         f.addRow(note)
@@ -386,9 +387,10 @@ class StickerDesignerView(QWidget):
         for cb in (
             self._hdr_font, self._hdr_halign, self._hdr_valign,
             self._body_font, self._body_halign, self._body_valign,
-            self._bc_format, self._bc_rotation, self._bc_pos, self._bc_policy,
+            self._bc_rotation, self._bc_pos, self._bc_policy,
         ):
             cb.currentIndexChanged.connect(self._on_draft_changed)
+        self._bc_format.currentIndexChanged.connect(self._on_barcode_format_changed)
 
         for chk in (
             self._hdr_auto_fit, self._hdr_bold,
@@ -403,6 +405,22 @@ class StickerDesignerView(QWidget):
 
         self._ctrl.settings_changed.connect(self._on_external_settings_changed)
         self._ctrl.product_updated.connect(self._refresh_preview)
+
+    def refresh_theme_styles(self) -> None:
+        self._dirty_badge.refresh_theme()
+        self._preview_widget.refresh_theme_styles()
+
+    def _on_barcode_format_changed(self) -> None:
+        if self._updating_ui:
+            return
+        fmt = BarcodeFormat(self._bc_format.currentData())
+        default_rot = default_rotation_for_format(fmt)
+        idx = self._bc_rotation.findData(default_rot.value)
+        if idx >= 0:
+            self._updating_ui = True
+            self._bc_rotation.setCurrentIndex(idx)
+            self._updating_ui = False
+        self._on_draft_changed()
 
     def _on_external_settings_changed(self) -> None:
         if not self._dirty:
@@ -442,6 +460,8 @@ class StickerDesignerView(QWidget):
 
             bc = d.barcode
             self._bc_enabled.setChecked(bc.enabled)
+            if self._bc_format.findData(bc.format.value) < 0 and bc.format == BarcodeFormat.EAN13:
+                self._bc_format.addItem("EAN-13 (Legacy)", BarcodeFormat.EAN13.value)
             self._bc_format.setCurrentIndex(max(0, self._bc_format.findData(bc.format.value)))
             self._bc_rotation.setCurrentIndex(max(0, self._bc_rotation.findData(bc.rotation.value)))
             self._bc_pos.setCurrentIndex(max(0, self._bc_pos.findData(bc.position.value)))

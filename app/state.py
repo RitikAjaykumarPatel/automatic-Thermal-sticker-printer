@@ -17,7 +17,7 @@ from models.auth import UserRole
 from models.exceptions import AuthorizationError, ExcelReloadError
 from models.layout import BarcodeConfig, LayoutConfig, StickerLayoutPlan
 from models.product import ExcelValidationReport, LookupResult, ProductRecord
-from models.settings import AppSettings
+from models.settings import AppSettings, ThemeMode
 from printer.printer_manager import PrinterManager
 from services.audit_service import AuditService
 from services.auth_service import AuthService
@@ -41,6 +41,7 @@ class SmartLabelController(QObject):
     role_changed = Signal(str)
     lock_countdown_updated = Signal(int)
     excel_reloaded = Signal(bool, str)
+    theme_changed = Signal(str)
 
     def __init__(self, db: Optional[SQLiteDatabase] = None) -> None:
         super().__init__()
@@ -354,6 +355,15 @@ class SmartLabelController(QObject):
         )
         self.audit_updated.emit()
         self.settings_changed.emit()
+
+    def set_theme_mode(self, mode: ThemeMode) -> None:
+        """Persist and broadcast global Light/Dark/Auto theme mode (never changes sticker output)."""
+        if self.settings.theme_mode == mode:
+            self.theme_changed.emit(mode.value)
+            return
+        self.settings.theme_mode = mode
+        self.settings_manager.save(self.settings)
+        self.theme_changed.emit(mode.value)
 
     def require_admin_role(self, action: str) -> None:
         """Public helper for views to confirm role enforcement."""

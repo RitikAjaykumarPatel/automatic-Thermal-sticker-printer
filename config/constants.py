@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 APP_NAME = "SmartLabel"
-APP_VERSION = "2.0.0"
-APP_SUBTITLE = "Industrial Thermal Sticker Printing Suite"
+APP_VERSION = "2.1.0"
+APP_SUBTITLE = "Thermal Sticker Printing Suite"
 APP_USER_MODEL_ID = "SmartLabel.ThermalStickerPrinter.2"
 
 # Fixed physical sticker dimensions (Landscape, monochrome black-on-white)
@@ -17,7 +17,7 @@ STICKER_HEIGHT_MM = 60.0
 DEFAULT_HEADER_HEIGHT_MM = 15.0
 DEFAULT_GAP_MM = 2.0
 
-# Safe physical barcode thresholds for 203 DPI TSC thermal printers
+# Safe physical barcode thresholds for 203 DPI thermal label printers
 MIN_SAFE_MODULE_WIDTH_MM = 0.25  # ~2 dots at 203 DPI
 MIN_SAFE_QUIET_ZONE_MM = 1.5
 MIN_SAFE_BARCODE_HEIGHT_MM = 8.0

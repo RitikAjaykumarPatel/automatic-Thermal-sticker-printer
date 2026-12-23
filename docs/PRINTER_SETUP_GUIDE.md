@@ -1,32 +1,20 @@
-# SmartLabel — TSC & Windows Printer Setup Guide
+# SmartLabel — Windows Printer Driver Setup Guide
 
-## 1. Label Dimensions & Media
+This guide summarizes printer setup for SmartLabel `v2.1.0`. See [09_PRINTER_SETUP_GUIDE.md](09_PRINTER_SETUP_GUIDE.md) for the complete calibration checklist.
 
-SmartLabel is configured for **100 × 60 mm (Landscape)** labels by default:
-- **Width**: `100 mm`
-- **Height**: `60 mm`
-- **Default Gap**: `2 mm` (die-cut gap sensor) or configurable Black Mark / Continuous sensor.
+## 1. Supported Communication Method
+- **Default Backend:** **Windows Printer Driver** (`QPrinter` / GDI) — works with suitable pre-cut thermal label printers connected through Windows, without restricting SmartLabel to any single printer brand or model.
+- **Optional Backends (Admin → Printer Settings → Advanced Settings):** `Auto` (TSPL2 for detected TSC queues with Windows driver fallback) and `TSPL2 Raw Spooler Commands` for compatible TSPL printers.
 
-## 2. Monochrome Thermal Printing vs. Coloured Header Preview
+## 2. Label Configuration
+- Physical label size: **100 × 60 mm (Landscape)**
+- Output: **Monochrome black ink on white label stock** (independent of Light / Dark / Auto application theme).
+- Configure the matching **100 × 60 mm** stock size inside the printer's Windows driver settings before printing.
 
-Standard TSC thermal transfer and direct thermal printers print **monochrome (black/white)** only.
+## 3. Operator Selection Rules
+- Operators see the currently selected printer in **Print Controls** on the **Print Stickers** screen and can change it for subsequent print jobs.
+- SmartLabel never silently switches printers if the selected printer is disconnected or offline.
+- Advanced printer settings (backend, DPI, offsets, darkness, speed, sensor type, diagnostics) remain restricted to **Administration → Printer Settings**.
 
-SmartLabel supports two physical stock workflows in **Printer Settings → Thermal Stock Mode**:
-1. **Pre-Printed Coloured Header Stock (Recommended for colour-coded headers)**:
-   - Load pre-coloured 100 × 60 mm label rolls matching the Sticker Code (`01` Red, `02` Blue, `03` Green, `04` Black, `05` Yellow).
-   - SmartLabel prints dark thermal text inside Zone A and Zone B; the screen preview displays the configured header colour.
-2. **Plain White Thermal Stock**:
-   - Zone A prints as a solid black inverse banner (`#000000` fill with white reversed text) so the header remains visually distinct without pre-printed rolls.
-
-## 3. Driver & Backend Selection
-
-1. Install the official TSC Windows printer driver (USB, Ethernet, or Serial) so the printer appears in **Windows Printers & Scanners**.
-2. Open SmartLabel → **Printer Settings** and click **Refresh Printers**.
-3. Select the TSC printer and choose a backend:
-   - **Auto (Recommended)**: Uses `TSPL2 Raw` when `"TSC"` is detected in the printer or driver name, and falls back to `Windows Driver` otherwise.
-   - **TSPL2 Raw Spooler Commands**: Sends standard TSPL2 commands (`SIZE`, `GAP`/`BLINE`, `SPEED`, `DENSITY`, `DIRECTION`, `REFERENCE`, `BITMAP`, `PRINT`).
-   - **Windows Driver**: Uses Windows GDI/Qt printing for non-TSPL printers or restricted spoolers.
-4. Set **DPI** (`203` or `300`), **Print Speed**, **Darkness (Density)**, and **X/Y Offset (mm)**.
-5. Click **Calibrate Media Sensor** (sends `GAPDETECT`) and **Send Test Print (100×60)** before starting production runs.
-
-> **Note:** Physical hardware printing requires testing on the actual target TSC printer model installed on the workstation.
+## 4. Compatibility Note
+Compatibility depends on the printer model, Windows driver, and supported label configuration. SmartLabel does not claim universal compatibility across all printers. Always verify physical alignment and barcode scanability on the actual printer before production runs.

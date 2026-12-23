@@ -1,11 +1,14 @@
-# SmartLabel v2.0.0 — System Architecture Diagram
+# SmartLabel v2.1.0 — System Architecture Diagram
 
 ```mermaid
 flowchart TD
-    subgraph UI["app/ — PySide6 Desktop UI"]
-        OP["Operator Views\n(Print Stickers, Print History)"]
+    subgraph UI["app/ — PySide6 Desktop UI (Light / Dark / Auto)"]
+        NAV["Top Navigation Bar\n(Operator items + ADMINISTRATION lock icon + Theme switcher)"]
+        OP["Operator Views\n(Print Stickers 3-part layout, Print History)"]
         AD["Admin Views (RBAC Protected)\n(Excel & Data, Sticker Designer,\nBarcode Settings, Printer Settings,\nApp & Security)"]
-        CTRL["SmartLabelController\n(app/state.py — Signal Hub & RBAC)"]
+        CTRL["SmartLabelController\n(app/state.py — Signal Hub, Theme & RBAC)"]
+        NAV --> OP
+        NAV --> AD
         OP --> CTRL
         AD --> CTRL
     end
@@ -14,8 +17,8 @@ flowchart TD
         AUTH["AuthService\n(Argon2id + Auto-Lock)"]
         AUDIT["AuditService"]
         PROD["ProductService"]
-        LAYOUT["LayoutService\n(3-Zone Engine)"]
-        BC["BarcodeService\n(Code 128/39/EAN-13/QR)"]
+        LAYOUT["LayoutService\n(3-Zone Engine + Excel Alignment)"]
+        BC["BarcodeService\n(Code 128 / 39 / UPC-A / QR)"]
         PREV["PreviewService\n(Unified Monochrome Renderer)"]
         HIST["PrintHistoryService"]
     end
@@ -33,10 +36,10 @@ flowchart TD
         EXCEL["ExcelDataSource\n(Read-Only Shared Snapshot)"]
         DB["SQLiteDatabase\n(%LOCALAPPDATA%/SmartLabel)"]
         PM["PrinterManager"]
-        TSC["TSCPrinter (TSPL2 RAW)"]
-        WIN["WindowsDriverPrinter (Qt GDI)"]
-        PM --> TSC
+        WIN["WindowsDriverPrinter\n(Default Backend)"]
+        TSC["TSCPrinter\n(Optional TSPL2 RAW)"]
         PM --> WIN
+        PM --> TSC
     end
 
     PROD --> EXCEL
@@ -44,13 +47,13 @@ flowchart TD
     AUDIT --> DB
     HIST --> DB
     CTRL --> PM
-    TSC --> PREV
     WIN --> PREV
+    TSC --> PREV
 
-    WB[("Excel Workbook (.xlsx/.xlsm)\nProduct worksheet: item + lines + barcode")]
-    HW["TSC TTP-244 Pro\n(100 × 60 mm Thermal)"]
+    WB[("Excel Workbook (.xlsx/.xlsm)\nSingle Product Master worksheet\n(9 columns incl. Barcode No.)")]
+    HW["Compatible Windows Thermal Label Printer\n(100 × 60 mm Pre-Cut Stock)"]
 
     EXCEL -. "Read-only" .-> WB
-    TSC --> HW
-    WIN -. "Fallback" .-> HW
+    WIN --> HW
+    TSC -. "Optional" .-> HW
 ```
